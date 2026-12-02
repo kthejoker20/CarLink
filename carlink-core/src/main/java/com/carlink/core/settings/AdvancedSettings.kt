@@ -90,6 +90,28 @@ private fun aaToggle(key: String, default: Boolean) =
 private fun aaIntChoice(key: String, default: Int, options: List<SettingOption>) =
     Control.Choice(options, { it.aaInt(key, default).toString() }, { access, value -> access.putAa(key, value.toInt()) })
 
+/**
+ * Android Auto's spoken directions (and the Assistant with them) on one stream type, through DiAuto's car
+ * volume groups (`car-volume-groups`, `car-navi-stream`; aap/CarVolumeGroups). Automatic leaves them off:
+ * DiAuto's own routing, where "Separate audio streams" puts directions on the call stream. On an Alps
+ * MT8163 stereo the Bluetooth phone module owns that stream, and after a call directions stayed silent
+ * until a reboot; ZLink, that stereo's own app, plays speech on Notification (its `cnf_hengchen-8163-9`).
+ * On a Joying stereo each session writes its own streams (AaSessionSettings), so this choice does not hold there.
+ */
+internal val directionsStreams = options(-1 to "Automatic", 5 to "Notification", 4 to "Alarm", 2 to "Ring",
+    1 to "System", 10 to "Accessibility", 0 to "Navigation label", 3 to "Media")
+
+private fun directionsStreamChoice() = Control.Choice(directionsStreams,
+    { if (it.aaBool("car-volume-groups", false)) it.aaInt("car-navi-stream", -1).toString() else "-1" },
+    { access, value ->
+        val stream = value.toInt()
+        access.putAa("car-volume-groups", stream != -1)
+        if (stream != -1) {
+            access.putAa("car-navi-stream", stream)
+            access.putAa("car-voice-stream", -1) // the Assistant shares the directions' stream
+        }
+    })
+
 /** 10 mm steps where the presets sit (#83: the sweet spot was between Large's 150 and Medium's 180 mm), wider above. */
 private val widthOptions = ((120..200 step 10) + listOf(220, 250, 300, 350, 400)).map {
     SettingOption(it.toString(), when (it) { 120 -> "120 mm (largest)"; 400 -> "400 mm (smallest)"; else -> "$it mm" })
@@ -257,6 +279,9 @@ object AdvancedSettings {
         AdvancedSetting("aa_separate", Engine.ANDROID_AUTO, SettingsCategory.SOUND, Tier.ADVANCED,
             "Separate audio streams", "Use different car channels for music, directions and the assistant.",
             Applies.NEXT_CONNECTION, aaToggle("separate-audio-streams", false)),
+        AdvancedSetting("aa_directions_stream", Engine.ANDROID_AUTO, SettingsCategory.SOUND, Tier.ADVANCED,
+            "Directions audio stream", "The car channel spoken directions play on. Try Notification if they go silent after a call.",
+            Applies.NEXT_CONNECTION, directionsStreamChoice()),
         AdvancedSetting("aa_static_focus", Engine.ANDROID_AUTO, SettingsCategory.SOUND, Tier.ADVANCED,
             "Always give audio to the phone", "Fixes music that keeps pausing on some head units.",
             Applies.NEXT_CONNECTION, aaToggle("static-audio-focus", false)),
