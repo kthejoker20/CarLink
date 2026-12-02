@@ -66,6 +66,7 @@ object AaEngineHooks {
         }
         // Sound level boosts (AaSessionSettings writes DiAuto's own offsets only for cuts), soft-clipped.
         HostIntegration.playbackPcm = { channel, data, length ->
+            AudioForensics.onPcm(channel, data, length) // before the boost: what the phone sent
             val db = prefs.getInt(if (channel == Channel.ID_AUD) AaSessionSettings.MEDIA_BOOST_KEY else AaSessionSettings.NAVIGATION_BOOST_KEY, 0)
             if (db > 0) AudioLevels.scalePcm16(data, 0, length, AudioLevels.linear(db))
         }
@@ -83,6 +84,9 @@ object AaEngineHooks {
         scope.launch {
             App.provide(app).commManager.connectionState.collectLatest {
                 if (it is ConnectionState.Disconnected) resume.onSessionEnded()
+                // The head unit's audio system around Android Auto's sound, for the shared log.
+                if (it is ConnectionState.TransportStarted) AudioForensics.start(app)
+                if (it is ConnectionState.Disconnected) AudioForensics.stop()
                 report(app, it)
             }
         }
