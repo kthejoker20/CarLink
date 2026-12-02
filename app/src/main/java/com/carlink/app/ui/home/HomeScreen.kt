@@ -547,6 +547,7 @@ internal fun failureCopy(link: LinkState, network: com.carlink.app.ui.NetworkPre
     val (title, copyBody) = failureCopyRes(link.problem)
     // A screen with no Wi-Fi Direct (#11): the hotspot is the only wireless way, so don't offer Wi-Fi Direct.
     val body = when {
+        link.problem == LinkProblem.CAR_HOTSPOT_OFF && wifiDirectCrashesStereo() -> R.string.carlink_home_error_hotspot_off_body_direct_crashes
         link.problem == LinkProblem.CAR_HOTSPOT_OFF && !wifiDirectHere() -> R.string.carlink_home_error_hotspot_off_body_no_direct
         // Wi-Fi Direct has no password to check.
         link.problem == LinkProblem.PHONE_REFUSED_WIFI && link.path == WirelessPath.WIFI_DIRECT -> R.string.carlink_home_error_refused_body_direct
@@ -564,6 +565,13 @@ internal fun failureCopy(link: LinkState, network: com.carlink.app.ui.NetworkPre
 internal fun wifiDirectHere(): Boolean {
     val context = androidx.compose.ui.platform.LocalContext.current
     return androidx.compose.runtime.remember { com.carlink.core.connection.WifiDirectSupport.supported(context) }
+}
+
+/** True when this stereo's system died during Wi-Fi Direct sessions, so Automatic skips it (WifiDirectCrashGuard). */
+@Composable
+internal fun wifiDirectCrashesStereo(): Boolean {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return androidx.compose.runtime.remember { com.carlink.core.connection.WifiDirectCrashGuard.blocks(context) }
 }
 
 /** A failure's buttons. */
@@ -587,13 +595,15 @@ internal fun failureActions(problem: LinkProblem?, path: WirelessPath?, wifiDire
     else when (problem) {
         LinkProblem.CARPLAY_AUTH_MISSING -> listOf(FailureAction.DIAGNOSTICS)
         LinkProblem.NO_IPHONE_SELECTED, LinkProblem.PHONE_NOT_PAIRED -> listOf(FailureAction.PAIR)
-        LinkProblem.CAR_HOTSPOT_DETAILS_MISSING, LinkProblem.SAME_WIFI_DETAILS_MISSING -> listOf(FailureAction.ENTER_WIFI, FailureAction.USE_DIRECT)
+        LinkProblem.CAR_HOTSPOT_DETAILS_MISSING, LinkProblem.SAME_WIFI_DETAILS_MISSING ->
+            listOfNotNull(FailureAction.ENTER_WIFI, FailureAction.USE_DIRECT.takeIf { wifiDirectHere })
         LinkProblem.PAIRING_LOST -> listOf(FailureAction.BLUETOOTH_SETTINGS)
         LinkProblem.HEAD_UNIT_SERVER_OFF, LinkProblem.HEAD_UNIT_SERVER_STUCK -> listOf(FailureAction.AA_SETTINGS)
         LinkProblem.EXTERNAL_BLUETOOTH, LinkProblem.EXTERNAL_MODULE, LinkProblem.BLUETOOTH_UNUSABLE -> listOf(FailureAction.CABLE_HELP)
         // Already on Wi-Fi Direct (tablet 2026-10-20): "Use Wi-Fi Direct" would change nothing.
         LinkProblem.PHONE_REFUSED_WIFI, LinkProblem.PHONE_NEVER_REACHED_CAR, LinkProblem.PHONE_DID_NOT_JOIN, LinkProblem.CAR_WIFI_SETUP_FAILED ->
-            if (path == WirelessPath.WIFI_DIRECT) emptyList() else listOf(FailureAction.USE_DIRECT)
+            // Not where Wi-Fi Direct is missing or restarts the stereo (WifiDirectSupport.supported).
+            if (path == WirelessPath.WIFI_DIRECT || !wifiDirectHere) emptyList() else listOf(FailureAction.USE_DIRECT)
         else -> emptyList()
     }
     // "Forget and re-pair" for a stuck Bluetooth or handshake step, where the problem has no other fix for it.

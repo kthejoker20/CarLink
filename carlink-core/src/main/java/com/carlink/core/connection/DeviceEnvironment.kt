@@ -112,7 +112,10 @@ class DeviceEnvironment(
 
     override fun rememberWorkingPath(engine: Engine, phoneAddress: String, path: WirelessPath) {
         paths.remember(engine, phoneAddress, path)
-        if (path == WirelessPath.WIFI_DIRECT) WifiDirectSupport.connected(app)
+        if (path == WirelessPath.WIFI_DIRECT) {
+            WifiDirectSupport.connected(app)
+            WifiDirectCrashGuard.connected(app) // a marker the next start checks: did the system die under it?
+        }
         // It connected wirelessly, so its pairing works again.
         com.carlink.core.detect.PairingLoss.clear(app, phoneAddress)
     }
@@ -160,6 +163,7 @@ class DeviceEnvironment(
      * and enabled only while Android Auto is engaged, so CarPlay keeps the steering-wheel keys.
      */
     override fun onEngaged(engine: Engine?) {
+        if (engine == null) WifiDirectCrashGuard.ended(app)
         callMicrophone.setWatching(engine != null)
         fyt?.engaged(engine)
         qzd?.engaged(engine != null)
