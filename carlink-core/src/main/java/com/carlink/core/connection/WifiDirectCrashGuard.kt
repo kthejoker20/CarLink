@@ -39,6 +39,7 @@ object WifiDirectCrashGuard {
     private const val KEY_BOOT = "marker_boot"
     private const val KEY_STRIKES = "strikes"
     private const val KEY_BLOCKED_BUILD = "blocked_build"
+    private const val KEY_NOTICE = "notice_pending"
 
     /** What a connected Wi-Fi Direct session left behind. */
     data class Marker(val zygotePid: Int, val elapsedMillis: Long, val bootCount: Int = -1)
@@ -53,6 +54,15 @@ object WifiDirectCrashGuard {
     /** The strike times kept after adding [now]: only those inside the window. */
     fun strikesAfter(previous: List<Long>, now: Long): List<Long> =
         (previous + now).filter { now - it in 0..STRIKE_WINDOW_MILLIS }.takeLast(STRIKES)
+
+    /**
+     * True after the system died under a Wi-Fi Direct session, until the driver answers Home's
+     * "Wi-Fi Direct restarted this stereo" dialog (which offers the car hotspot) or Wi-Fi Direct proves itself.
+     */
+    fun noticePending(context: Context): Boolean = prefs(context).getBoolean(KEY_NOTICE, false)
+
+    /** The driver answered the dialog: it does not come back until the next restart under Wi-Fi Direct. */
+    fun dismissNotice(context: Context) = prefs(context).edit().remove(KEY_NOTICE).apply()
 
     /** True when Automatic must skip Wi-Fi Direct on this firmware. */
     fun blocks(context: Context): Boolean = prefs(context).getString(KEY_BLOCKED_BUILD, null) == Build.FINGERPRINT
@@ -70,7 +80,7 @@ object WifiDirectCrashGuard {
         val lasted = SystemClock.elapsedRealtime() - p.getLong(KEY_ELAPSED, 0)
         val edit = p.edit().remove(KEY_ZYGOTE).remove(KEY_ELAPSED).remove(KEY_BOOT)
         if (lasted >= PROVEN_MILLIS) {
-            edit.remove(KEY_STRIKES)
+            edit.remove(KEY_STRIKES).remove(KEY_NOTICE)
             if (p.contains(KEY_BLOCKED_BUILD)) {
                 edit.remove(KEY_BLOCKED_BUILD)
                 EventLog.add("CarLink", "Wi-Fi Direct stayed up ${lasted / 1000} s; Automatic may use it again")
@@ -80,18 +90,21 @@ object WifiDirectCrashGuard {
     }
 
     /** At the main process's start: did the system die under the last Wi-Fi Direct session? */
-    fun checkAfterStart(context: Context) {
+    fun checkAfterStart(context: Context) = checkAfterStart(context, zygotePid(), SystemClock.elapsedRealtime(), bootCount(context))
+
+    /** [checkAfterStart] with the process facts given (tests). */
+    internal fun checkAfterStart(context: Context, zygotePidNow: Int, elapsedNow: Long, bootCountNow: Int) {
         val p = prefs(context)
         if (!p.contains(KEY_ELAPSED)) return
         val marker = Marker(p.getInt(KEY_ZYGOTE, -1), p.getLong(KEY_ELAPSED, 0), p.getInt(KEY_BOOT, -1))
         val edit = p.edit().remove(KEY_ZYGOTE).remove(KEY_ELAPSED).remove(KEY_BOOT)
-        if (!systemDied(marker, zygotePid(), SystemClock.elapsedRealtime(), bootCount(context))) {
+        if (!systemDied(marker, zygotePidNow, elapsedNow, bootCountNow)) {
             edit.apply()
             return
         }
         val previous = p.getString(KEY_STRIKES, "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }
         val strikes = strikesAfter(previous, System.currentTimeMillis())
-        edit.putString(KEY_STRIKES, strikes.joinToString(","))
+        edit.putString(KEY_STRIKES, strikes.joinToString(",")).putBoolean(KEY_NOTICE, true)
         if (strikes.size >= STRIKES && p.getString(KEY_BLOCKED_BUILD, null) != Build.FINGERPRINT) {
             edit.putString(KEY_BLOCKED_BUILD, Build.FINGERPRINT)
             EventLog.add("CarLink", "this stereo's system restarted during Wi-Fi Direct ${strikes.size} times; " +
@@ -100,6 +113,11 @@ object WifiDirectCrashGuard {
             EventLog.add("CarLink", "this stereo's system restarted during a Wi-Fi Direct session (${strikes.size} of $STRIKES)")
         }
         edit.apply()
+        // The stereo just came back from the restart; Home may not be on screen, so say it now as well.
+        runCatching {
+            android.widget.Toast.makeText(context.applicationContext, com.carlink.core.R.string.carlink_core_wifi_direct_restarted,
+                android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     /** Android's boot count: it grows on a real boot, not when only the system restarts. -1 when unknown. */

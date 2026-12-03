@@ -185,7 +185,8 @@ internal fun HomeMode.isIdle(): Boolean =
     this == HomeMode.READY_EMPTY || this == HomeMode.READY_PHONE || this == HomeMode.CABLE_ONLY || this == HomeMode.BLUETOOTH_OFF
 
 @Composable
-fun HomeScreen(vm: CarLinkViewModel, navigate: (Route) -> Unit) {
+fun HomeScreen(vm: CarLinkViewModel, navigate: (Route) -> Unit,
+               openSettings: (com.carlink.core.settings.SettingsCategory) -> Unit = { navigate(Route.SETTINGS) }) {
     val home by vm.home.collectAsStateWithLifecycle()
     val connection by vm.connection.collectAsStateWithLifecycle()
     val network by vm.network.collectAsStateWithLifecycle()
@@ -266,6 +267,20 @@ fun HomeScreen(vm: CarLinkViewModel, navigate: (Route) -> Unit) {
     pendingChoice?.let { phones -> ChoosePhoneDialog(phones, onPick = vm::choosePhone, onDismiss = vm::dismissChoice) }
     if (choosingBluetooth) BluetoothSheet(effectiveStereo?.blocksWireless != true, onPick = vm::setUseAndroidBluetooth,
         onSettings = vm::openBluetoothSettings, onDismiss = { choosingBluetooth = false })
+    // The stereo's system died under a Wi-Fi Direct session (WifiDirectCrashGuard): offer the car hotspot once.
+    var directRestarted by remember { mutableStateOf(com.carlink.core.connection.WifiDirectCrashGuard.noticePending(reportContext)) }
+    if (directRestarted) WifiDirectRestartedDialog(
+        onUseHotspot = {
+            directRestarted = false
+            com.carlink.core.connection.WifiDirectCrashGuard.dismissNotice(reportContext)
+            vm.updateSettings { it.copy(connectionMethod = ConnectionMethod.CAR_HOTSPOT) }
+            openSettings(com.carlink.core.settings.SettingsCategory.CONNECTION)
+        },
+        onLater = {
+            directRestarted = false
+            com.carlink.core.connection.WifiDirectCrashGuard.dismissNotice(reportContext)
+        },
+    )
 }
 
 /** The failure report's QR code, as large as the screen allows. */
@@ -383,6 +398,20 @@ private fun SwitchPhoneDialog(phoneName: String, running: Engine?, newEngine: En
         },
         confirmButton = { IonButton(stringResource(R.string.carlink_switch_confirm), onSwitch) },
         dismissButton = { GlassButton(stringResource(R.string.carlink_switch_keep), onKeep) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    )
+}
+
+/** After the stereo's system restarted under Wi-Fi Direct: the car hotspot, in one tap. */
+@Composable
+internal fun WifiDirectRestartedDialog(onUseHotspot: () -> Unit, onLater: () -> Unit) = com.carlink.app.ui.flow.FlowMaterial {
+    AlertDialog(
+        onDismissRequest = onLater,
+        icon = { Icon(painterResource(R.drawable.carlink_ic_wifi_tethering), null, tint = MaterialTheme.colorScheme.primary) },
+        title = { Text(stringResource(R.string.carlink_home_direct_restarted_title)) },
+        text = { Text(stringResource(R.string.carlink_home_direct_restarted_body), style = MaterialTheme.typography.bodyLarge) },
+        confirmButton = { IonButton(stringResource(R.string.carlink_home_direct_restarted_use_hotspot), onUseHotspot) },
+        dismissButton = { GlassButton(stringResource(R.string.carlink_home_direct_restarted_later), onLater) },
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     )
 }
