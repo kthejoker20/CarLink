@@ -224,7 +224,7 @@ object AudioForensics {
                 val e = intent.extras
                 @Suppress("DEPRECATION")
                 val detail = e?.keySet()?.sorted()?.joinToString(" ") { "${it.substringAfterLast('.')}=${e.get(it)}" }.orEmpty()
-                AppLog.i("$P broadcast ${intent.action?.substringAfterLast('.')} $detail")
+                AppLog.i("$P broadcast ${intent.action?.substringAfterLast('.')} ${maskNumbers(detail)}")
                 if (intent.action != VOLUME_CHANGED) diff("after ${intent.action?.substringAfterLast('.')}")
             }
         }
@@ -266,6 +266,9 @@ object AudioForensics {
     }
 
     private const val VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+
+    /** A hands-free call's text carries the phone number: never in the log. */
+    internal fun maskNumbers(text: String): String = text.replace(Regex("mNumber: [^,}]*"), "mNumber: [masked]")
 
     internal fun modeName(mode: Int): String = when (mode) {
         AudioManager.MODE_NORMAL -> "NORMAL"
