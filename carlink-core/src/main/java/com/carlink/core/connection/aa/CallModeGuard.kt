@@ -48,7 +48,7 @@ object CallModeGuard {
     /** Directions play on the call stream: "Separate audio streams" without car volume groups. */
     private fun directionsOnCallStream(ctx: Context): Boolean {
         val p = ctx.getSharedPreferences(com.andrerinas.openheadunit.utils.Settings.PREFS_NAME, Context.MODE_PRIVATE)
-        return p.getBoolean("separate-audio-streams", false) && !p.getBoolean("car-volume-groups", false)
+        return p.getBoolean("separate-audio-streams", true) && !p.getBoolean("car-volume-groups", false)
     }
 
     fun start(context: Context) {

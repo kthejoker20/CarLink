@@ -720,7 +720,7 @@ class Settings(private val context: Context) {
         set(value) { prefs.edit().putInt("media-key-routing", value.value).apply() }
 
     var separateAudioStreams: Boolean
-        get() = prefs.getBoolean("separate-audio-streams", false)
+        get() = prefs.getBoolean("separate-audio-streams", true) // CarLink: on by default
         set(value) { prefs.edit().putBoolean("separate-audio-streams", value).apply() }
 
     /** Label AA audio for the car's own Media / Navi / Voice volume sliders. See aap/CarVolumeGroups. */

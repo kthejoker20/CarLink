@@ -278,7 +278,7 @@ object AdvancedSettings {
             Applies.NEXT_CONNECTION, aaToggle("enable-audio-sink", true)),
         AdvancedSetting("aa_separate", Engine.ANDROID_AUTO, SettingsCategory.SOUND, Tier.ADVANCED,
             "Separate audio streams", "Use different car channels for music, directions and the assistant.",
-            Applies.NEXT_CONNECTION, aaToggle("separate-audio-streams", false)),
+            Applies.NEXT_CONNECTION, aaToggle("separate-audio-streams", true)),
         AdvancedSetting("aa_directions_stream", Engine.ANDROID_AUTO, SettingsCategory.SOUND, Tier.ADVANCED,
             "Directions audio stream", "The car channel spoken directions play on. Try Notification if they go silent after a call.",
             Applies.NEXT_CONNECTION, directionsStreamChoice()),

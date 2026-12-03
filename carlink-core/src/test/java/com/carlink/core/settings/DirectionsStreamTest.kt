@@ -36,6 +36,12 @@ class DirectionsStreamTest {
         assertEquals("-1", choice.read(access))
     }
 
+    @Test fun separateAudioStreamsIsOnByDefault() {
+        val separate = AdvancedSettings.all.first { it.id == "aa_separate" }.control as Control.Toggle
+        assertTrue(separate.read(access))
+        assertTrue(com.andrerinas.openheadunit.utils.Settings(RuntimeEnvironment.getApplication()).separateAudioStreams)
+    }
+
     @Test fun neverTheCallStream() {
         // Stream 0 is the call stream as a stream type, but to car volume groups it means "Android label only".
         assertFalse(choice.options.any { it.label.contains("call", ignoreCase = true) })
