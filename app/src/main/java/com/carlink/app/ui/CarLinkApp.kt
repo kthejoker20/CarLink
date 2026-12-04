@@ -51,6 +51,16 @@ enum class Route {
  */
 internal fun offersUpdateOn(route: Route) = route == Route.HOME || route == Route.ABOUT
 
+/**
+ * The stereo's own launcher icon (or its car-dock button) pressed while a phone is connected goes
+ * straight back to the projection: the driver left Android Auto or CarPlay for the radio and wants
+ * it back, not Home. CarLink's own ways to Home (the switcher's CarLink button, the car tile, a
+ * phone that woke CarLink) carry no launcher category and still open Home.
+ */
+internal fun launcherReturnsToProjection(action: String?, categories: Set<String>?, hasPage: Boolean, live: Boolean) =
+    live && !hasPage && action == android.content.Intent.ACTION_MAIN && categories != null &&
+        (android.content.Intent.CATEGORY_LAUNCHER in categories || android.content.Intent.CATEGORY_CAR_DOCK in categories)
+
 /** Back on Settings that the car tile opened goes back to the phone's picture while it is live. */
 internal fun backReturnsToProjection(route: Route, fromCar: Boolean, live: Boolean) =
     route == Route.SETTINGS && fromCar && live

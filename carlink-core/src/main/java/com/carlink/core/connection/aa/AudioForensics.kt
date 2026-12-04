@@ -32,10 +32,49 @@ import com.carlink.core.detect.SystemProps
  * - Per prompt: how long it played and its loudest sample (0 means the phone sent silence).
  *
  * Read-only: it never changes a volume or the audio mode.
+ *
+ * Off unless asked: Diagnostics › "Record sound details" ([ENABLED_KEY]) turns it on
+ * for an hour, from the running Android Auto connection or the next one ([startIfAsked] ends it). It reads the stereo's whole
+ * settings table and every stream while a session runs, which is too much for every drive on a weak unit.
  */
 object AudioForensics {
     private const val P = "AudioForensics:"
-    private const val POLL_MS = 2_000L
+
+    /** In DiAuto's preferences (`:aa`): true = record Android Auto sessions until [UNTIL_KEY]. */
+    const val ENABLED_KEY = "carlink-audio-log"
+    /** Wall-clock time the recording ends by itself; set at the first session after the ask. */
+    private const val UNTIL_KEY = "carlink-audio-log-until"
+    /** Long enough for a test drive with restarts in it (a one-session ask died with the app on a stereo that restarted). */
+    const val LASTS_MILLIS = 60 * 60 * 1000L
+
+    /**
+     * Starts the log when the driver asked for it. The ask holds for [LASTS_MILLIS] from its first
+     * session, across sessions and restarts of the app, then clears itself; false when not recording.
+     */
+    fun startIfAsked(ctx: Context, prefs: android.content.SharedPreferences, now: Long = System.currentTimeMillis()): Boolean {
+        if (!prefs.getBoolean(ENABLED_KEY, false)) {
+            if (prefs.contains(UNTIL_KEY)) prefs.edit().remove(UNTIL_KEY).apply()
+            return false
+        }
+        val until = prefs.getLong(UNTIL_KEY, 0L)
+        when {
+            until == 0L -> prefs.edit().putLong(UNTIL_KEY, now + LASTS_MILLIS).apply()
+            // Over, or the stereo's clock moved so far that the end means nothing any more.
+            now > until || until - now > LASTS_MILLIS -> {
+                prefs.edit().putBoolean(ENABLED_KEY, false).remove(UNTIL_KEY).apply()
+                return false
+            }
+        }
+        AppLog.i("$P recording this session (asked in Diagnostics); it stays on for an hour from the first one")
+        start(ctx)
+        return true
+    }
+    /**
+     * 30 s, not 2 s: a poll reads every stream, the stereo's properties and the whole system settings
+     * table. Broadcasts and each prompt's start and end already take a snapshot when something happens;
+     * the poll only catches a change nothing announced.
+     */
+    private const val POLL_MS = 30_000L
     private const val PROMPT_IDLE_MS = 1_200L
 
     private val STREAMS = listOf(
@@ -44,11 +83,18 @@ object AudioForensics {
     )
 
     /** Stereo properties worth watching: volume, Bluetooth, ZLink's stream choices. */
-    private val PROPS = listOf(
+    private val ALL_PROPS = listOf(
         "sys.audio.percentage", "persist.sys.bt.volumesync", "persist.zj.apm.outputvol",
         "rw.zlink.audiostream.speech", "rw.zlink.audiostream.tts", "rw.zlink.audiostream.phonecall",
         "persist.vendor.audiohal.besloudness_state", "vendor.audiohal.hfp.aec",
     )
+
+    /**
+     * The properties that answered at the first snapshot. One an app may not read (ZLink's on the
+     * MT8163 stereo) costs a libc error and an SELinux denial in the system log at every read, at
+     * every snapshot; it never becomes readable, so it is asked once.
+     */
+    @Volatile private var readableProps: List<String>? = null
 
     private val SETTING_WORDS = listOf("vol", "navi", "gain", "mute", "bt_", "call", "ring", "sound", "audio", "mix")
 
@@ -164,7 +210,11 @@ object AudioForensics {
                 "${am.getStreamVolume(stream)}/${am.getStreamMaxVolume(stream)}" + if (mute) " MUTED" else ""
             }.getOrElse { "? (${it.javaClass.simpleName})" }
         }
-        PROPS.forEach { key -> SystemProps.get(key)?.takeIf { it.isNotEmpty() }?.let { out["prop.$key"] = it } }
+        val answered = ArrayList<String>()
+        (readableProps ?: ALL_PROPS).forEach { key ->
+            SystemProps.get(key)?.takeIf { it.isNotEmpty() }?.let { out["prop.$key"] = it; answered += key }
+        }
+        if (readableProps == null) readableProps = answered
         systemSettings(ctx).forEach { (k, v) -> out["setting.$k"] = v }
         return out
     }
@@ -180,6 +230,9 @@ object AudioForensics {
         }
         rows as Map<String, String>
     }.getOrElse { mapOf("unreadable" to (it.javaClass.simpleName)) }
+
+    /** A volume broadcast for a stream that only follows another one's volume ([alias]); the alias's own line says it. */
+    internal fun mirroredVolume(stream: Int, alias: Int) = stream >= 0 && alias >= 0 && stream != alias
 
     private fun diff(reason: String) {
         val ctx = app ?: return
@@ -224,6 +277,10 @@ object AudioForensics {
                 val e = intent.extras
                 @Suppress("DEPRECATION")
                 val detail = e?.keySet()?.sorted()?.joinToString(" ") { "${it.substringAfterLast('.')}=${e.get(it)}" }.orEmpty()
+                // One knob step arrives once per stream sharing the volume (nine lines on the MT8163 stereo).
+                if (intent.action == VOLUME_CHANGED && mirroredVolume(
+                        intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1),
+                        intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE_ALIAS", -1))) return
                 AppLog.i("$P broadcast ${intent.action?.substringAfterLast('.')} ${maskNumbers(detail)}")
                 if (intent.action != VOLUME_CHANGED) diff("after ${intent.action?.substringAfterLast('.')}")
             }

@@ -231,6 +231,8 @@ class SessionManager(
         fun screenOn(): Boolean = true
         /** Called when an engine becomes engaged or none is (DiAuto's key receivers follow this). */
         fun onEngaged(engine: Engine?)
+        /** An attempt is about to start on [path] (null: USB): WifiDirectCrashGuard marks a Wi-Fi Direct one. */
+        fun onStarting(path: WirelessPath?) {}
         fun log(message: String)
 
         /**
@@ -671,7 +673,9 @@ class SessionManager(
      * Try the last request again (Home's "Try again", or after the driver fixed a problem). A
      * running attempt restarts, so a setting that applies at the next connection takes effect.
      */
-    fun retry() {
+    fun retry() = retry(byDriver = true)
+
+    private fun retry(byDriver: Boolean) {
         val request = when (val s = _state.value) {
             is SessionState.Blocked -> s.request
             is SessionState.Failed -> s.request
@@ -686,6 +690,10 @@ class SessionManager(
             else -> return
         }
         environment.autoConnectPaused = false
+        // The driver asks again: a car hotspot that dropped after CarLink switched it on is switched on
+        // again (MT8163 stereo 2026-12-03: it fell 8 s after the boot's first start and Try again only
+        // repeated "the car hotspot is off"). Automatic re-checks still try once per start.
+        if (byDriver) hotspotTriedFor = null
         start(request)
     }
 
@@ -699,7 +707,7 @@ class SessionManager(
     fun onSettingsChanged() {
         if (_state.value !is SessionState.Blocked) return
         note("settings changed; checking the blocked request again")
-        retry()
+        retry(byDriver = false)
     }
 
     /** Microphone/Camera access may have been switched: a USB request blocked on it starts once the switch no longer blocks it. */
@@ -708,7 +716,7 @@ class SessionManager(
         val privacy = listOf(Problem.MIC_PRIVACY, Problem.CAMERA_PRIVACY)
         if (s.problems.none { it in privacy } || environment.preflight(s.request, null).any { it in privacy }) return
         note("Microphone/Camera access changed; checking the blocked request again")
-        retry()
+        retry(byDriver = false)
     }
 
     /** The stereo-Bluetooth probe changed: a start blocked on the external module starts once wireless is available. */
@@ -935,6 +943,7 @@ class SessionManager(
                     if (switch.switchedFrom != null) {
                         note("switching from ${switch.switchedFrom}: allowing at least ${SwitchJoinPolicy.FLOOR_MILLIS / 1000} s for the phone to move networks")
                     }
+                    environment.onStarting(plan.path)
                     adapters.getValue(plan.engine).start(if (switch.switchedFrom != null) plan.copy(joinGraceMillis = switch.deadlineMillis) else plan) { event -> main.post { onEvent(a, event) } }
                     armWatchdog()
                 }

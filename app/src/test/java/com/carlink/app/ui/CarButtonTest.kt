@@ -22,6 +22,15 @@ class CarButtonTest {
         assertFalse("deeper screen (About)", backReturnsToProjection(Route.ABOUT, fromCar = true, live = true))
     }
 
+    @Test fun theStereoLauncherIconReturnsToTheLiveProjection() {
+        val launcher = setOf(Intent.CATEGORY_LAUNCHER)
+        assertTrue(launcherReturnsToProjection(Intent.ACTION_MAIN, launcher, hasPage = false, live = true))
+        assertTrue("car-dock button", launcherReturnsToProjection(Intent.ACTION_MAIN, setOf(Intent.CATEGORY_CAR_DOCK), hasPage = false, live = true))
+        assertFalse("nothing is connected", launcherReturnsToProjection(Intent.ACTION_MAIN, launcher, hasPage = false, live = false))
+        assertFalse("the switcher's CarLink button", launcherReturnsToProjection(null, null, hasPage = false, live = true))
+        assertFalse("the car tile opens Settings", launcherReturnsToProjection(null, null, hasPage = true, live = true))
+    }
+
     @Test fun updateOffersNeverCoverSetupSettingsOrDiagnostics() {
         assertEquals(setOf(Route.HOME, Route.ABOUT), Route.entries.filter { offersUpdateOn(it) }.toSet())
     }

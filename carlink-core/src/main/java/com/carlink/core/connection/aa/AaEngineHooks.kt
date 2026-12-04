@@ -83,16 +83,28 @@ object AaEngineHooks {
             // The first frame also flips the state report's flag; send it so the two agree.
             if (kind == HostIntegration.EngineEvent.FIRST_VIDEO_FRAME) report(app)
         }
+        // Diagnostics' "Record sound details" pressed during a session: record from now, not from the next one
+        // (CarLink connects by itself, so "the next connection" was already running when the driver got there).
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+            if (key != AudioForensics.ENABLED_KEY) return@OnSharedPreferenceChangeListener
+            // Switched off in Diagnostics: stop now. Switched on during a session: record from now.
+            if (!p.getBoolean(key, false)) AudioForensics.stop() else if (sessionLive) AudioForensics.startIfAsked(app, p)
+        }
+        audioLogListener = listener // SharedPreferences keeps listeners weakly
+        prefs.registerOnSharedPreferenceChangeListener(listener)
         scope.launch {
             App.provide(app).commManager.connectionState.collectLatest {
                 if (it is ConnectionState.Disconnected) resume.onSessionEnded()
                 // The head unit's audio system around Android Auto's sound, for the shared log.
-                if (it is ConnectionState.TransportStarted) { AudioForensics.start(app); CallModeGuard.start(app) }
-                if (it is ConnectionState.Disconnected) { AudioForensics.stop(); CallModeGuard.stop() }
+                if (it is ConnectionState.TransportStarted) { sessionLive = true; AudioForensics.startIfAsked(app, prefs); CallModeGuard.start(app) }
+                if (it is ConnectionState.Disconnected) { sessionLive = false; AudioForensics.stop(); CallModeGuard.stop() }
                 report(app, it)
             }
         }
     }
+
+    @Volatile private var sessionLive = false
+    private var audioLogListener: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
 
     @Volatile private var sessionPercent = 100
 

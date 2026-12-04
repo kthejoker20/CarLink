@@ -40,9 +40,13 @@ object OwnLogcat {
         when {
             lines == null -> appendLine("(could not read logcat${error?.let { ": $it" } ?: ""})")
             lines.none { it.isNotBlank() } -> appendLine("(empty)")
-            else -> lines.filter { it.isNotBlank() }.takeLast(MAX_LINES).forEach { appendLine(LogMasking.mask(it)) }
+            else -> lines.filter { it.isNotBlank() && !perFrameNoise(it) }.takeLast(MAX_LINES).forEach { appendLine(LogMasking.mask(it)) }
         }
     }
+
+    /** The graphics stack's per-frame chatter on MediaTek stereos (a third of the block, and it pushed real lines out). */
+    internal fun perFrameNoise(line: String) = NOISE_TAGS.any { line.contains(it) }
+    private val NOISE_TAGS = listOf(" BufferQueueProducer: ")
 
     /** This app's running processes as "name pid=N": a pid that changed since a line was written is a restart. */
     private fun processes(context: Context): List<String> = runCatching {

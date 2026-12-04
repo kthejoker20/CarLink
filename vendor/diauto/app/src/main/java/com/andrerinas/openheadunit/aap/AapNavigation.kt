@@ -181,7 +181,9 @@ class AapNavigation(
         val mapped = if (settings.bydNavigationEnabled || turnCard) com.andrerinas.openheadunit.hud.BydNavigationMapper.from(snapshot, settings.bydLeftHandTraffic) else null
         val bydFrame = if (settings.bydNavigationEnabled) mapped else null
         com.andrerinas.openheadunit.hud.DashboardGuidance.latest = if (turnCard) mapped else null
-        AppLog.i("BYD nav input event=$navEventType enabled=${settings.bydNavigationEnabled} " +
+        // CarLink: only where a BYD output or the turn card reads it; on other cars this line came with every
+        // navigation message (about one a second) and was 40 % of a day's shared log.
+        if (mapped != null) AppLog.i("BYD nav input event=$navEventType enabled=${settings.bydNavigationEnabled} " +
             "status=${snapshot.clusterStatus?.payload?.status} steps=${snapshot.navigationState?.payload?.stepsCount} " +
             "legacy=${snapshot.nextTurnDetail?.payload?.nextTurn} position=${snapshot.currentPosition != null} " +
             "distance=${bydFrame?.distanceMeters} icon=${bydFrame?.clusterIcon}")

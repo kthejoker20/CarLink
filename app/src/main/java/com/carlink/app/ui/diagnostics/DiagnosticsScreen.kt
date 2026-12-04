@@ -1,5 +1,7 @@
 package com.carlink.app.ui.diagnostics
 
+import com.carlink.core.connection.aa.AudioForensics
+import com.carlink.core.engine.AndroidAutoSettings
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -131,6 +133,8 @@ internal data class DiagnosticsUi(
     val health: List<com.carlink.core.connection.PhoneHealth> = emptyList(),
     /** This device and each known phone, with the facts detected and where each came from. */
     val detected: List<DetectedDevice> = emptyList(),
+    /** The Android Auto sound log is on (AudioForensics: for an hour, then it clears itself). */
+    val recordSound: Boolean = false,
 )
 
 internal interface DiagnosticsActions {
@@ -138,6 +142,8 @@ internal interface DiagnosticsActions {
     fun openSettings(category: SettingsCategory) {}
     fun shareLog() {}
     fun copyLog() {}
+    /** Asks for (or cancels) the Android Auto sound log for the next connection. */
+    fun toggleRecordSound() {}
     /** "Report a problem on GitHub" ([rememberReportProblem]). */
     fun reportProblem() {}
     fun back() {}
@@ -176,6 +182,13 @@ fun DiagnosticsScreen(vm: CarLinkViewModel, onBack: () -> Unit, openSettings: (S
         value = withContext(Dispatchers.Default) { Checks.sorted(Checks.evaluate(context, inputs)) }
     }
     val log = rememberConnectionLog()
+    // The ask lives in the ":aa" process's settings, which clears it when the recorded session starts.
+    var recordSound by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(resumes) {
+        recordSound = withContext(Dispatchers.IO) {
+            AndroidAutoSettings.read(context, listOf(AudioForensics.ENABLED_KEY)).getBoolean(AudioForensics.ENABLED_KEY, false)
+        }
+    }
 
     // A permission is asked for once from here; after that (or when Android stops showing the
     // prompt) Fix opens CarLink's app page, where it can always be granted.
@@ -194,6 +207,10 @@ fun DiagnosticsScreen(vm: CarLinkViewModel, onBack: () -> Unit, openSettings: (S
                 CheckFix.OpenOverlaySettings -> SystemScreens.openOverlaySettings(context)
                 CheckFix.OpenBatterySettings -> SystemScreens.openBatterySettings(context)
                 CheckFix.ResumeAutoConnect -> vm.resumeAutoConnect()
+                CheckFix.TryWifiDirectAgain -> {
+                    com.carlink.core.connection.WifiDirectCrashGuard.tryAgain(context)
+                    resumes += 1 // the checks are read again: the row goes back to "supported"
+                }
                 CheckFix.OpenWifiSettings -> runCatching {
                     context.startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -228,6 +245,14 @@ fun DiagnosticsScreen(vm: CarLinkViewModel, onBack: () -> Unit, openSettings: (S
             override fun copyLog() {
                 scope.launch { copyConnectionLog(context) }
             }
+            override fun toggleRecordSound() {
+                // The engine starts or stops recording at once when a session runs (AaEngineHooks).
+                val ask = !recordSound
+                recordSound = ask
+                scope.launch(Dispatchers.IO) {
+                    AndroidAutoSettings.write(context, android.os.Bundle().apply { putBoolean(AudioForensics.ENABLED_KEY, ask) })
+                }
+            }
             override fun reportProblem() = reportProblem()
             override fun back() = onBack()
         }
@@ -235,7 +260,7 @@ fun DiagnosticsScreen(vm: CarLinkViewModel, onBack: () -> Unit, openSettings: (S
     val detected by produceState<List<DetectedDevice>>(emptyList(), health, home.phones, resumes) {
         value = withContext(Dispatchers.Default) { detectedDevices(context) }
     }
-    DiagnosticsContent(DiagnosticsUi(home.link, home.connectedSince, attemptStartedAt, checks, log, health, detected), actions)
+    DiagnosticsContent(DiagnosticsUi(home.link, home.connectedSince, attemptStartedAt, checks, log, health, detected, recordSound), actions)
 }
 
 /**
@@ -293,7 +318,7 @@ internal fun DiagnosticsContent(ui: DiagnosticsUi, actions: DiagnosticsActions, 
                     CallAudioTestCard(ui.link.stage != LinkStage.IDLE)
                 }
                 Spacer(Modifier.width(dimens.gutter * 1.5f))
-                LogPanel(ui.log, filter, { filter = it }, actions::shareLog, actions::copyLog,
+                LogPanel(ui.log, filter, { filter = it }, actions::shareLog, actions::copyLog, ui.recordSound, actions::toggleRecordSound,
                     Modifier.weight(0.53f).fillMaxHeight().padding(top = 8.dp, bottom = dimens.gutter))
             }
         } else {
@@ -311,7 +336,7 @@ internal fun DiagnosticsContent(ui: DiagnosticsUi, actions: DiagnosticsActions, 
                         SessionCard(ui); PhonesHealthCard(ui.health); DetectionCard(ui.detected); ChecksCard(ui.checks, actions, initialPassedOpen)
                     }
                     CallAudioTestCard(ui.link.stage != LinkStage.IDLE)
-                    LogPanel(ui.log, filter, { filter = it }, actions::shareLog, actions::copyLog, Modifier.fillMaxWidth().height(logHeight))
+                    LogPanel(ui.log, filter, { filter = it }, actions::shareLog, actions::copyLog, ui.recordSound, actions::toggleRecordSound, Modifier.fillMaxWidth().height(logHeight))
                 }
             }
         }
@@ -598,6 +623,7 @@ private fun StatusGlyph(status: CheckStatus, size: Dp) {
 
 @Composable
 private fun LogPanel(log: List<LogLine>?, filter: LogFilter, onFilter: (LogFilter) -> Unit, onShare: () -> Unit, onCopy: () -> Unit,
+                     recordSound: Boolean, onRecordSound: () -> Unit,
                      modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val shown = remember(log, filter) { log?.let { lines -> filter.source?.let { s -> lines.filter { it.source == s } } ?: lines } }
@@ -615,6 +641,8 @@ private fun LogPanel(log: List<LogLine>?, filter: LogFilter, onFilter: (LogFilte
                     verticalArrangement = Arrangement.spacedBy(CarLinkTokens.dimens.targetGap)) {
                     GlassButton(stringResource(R.string.carlink_diag_log_share), onShare, icon = R.drawable.carlink_ic_ios_share)
                     GlassButton(stringResource(R.string.carlink_diag_log_copy), onCopy, icon = R.drawable.carlink_ic_content_copy)
+                    // An hour of Android Auto connections with the stereo's sound state in the log; the label says when it is on.
+                    GlassButton(stringResource(if (recordSound) R.string.carlink_diag_log_sound_on else R.string.carlink_diag_log_sound_off), onRecordSound)
                 }
                 Spacer(Modifier.height(if (isCar) 18.dp else 12.dp))
             }

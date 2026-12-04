@@ -10,6 +10,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.carlink.core.core.LinkStage
 import com.carlink.core.core.PhoneKind
 import com.carlink.core.connection.Connection
 import com.carlink.core.entry.UsbWatcher
@@ -29,7 +30,7 @@ class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) { consumeAutoPhone(intent); consumeRecovery(intent); consumeCarSettings(intent) }
+        if (savedInstanceState == null) { consumeAutoPhone(intent); consumeRecovery(intent); consumeCarSettings(intent); consumeLauncher(intent) }
         setContent {
             val display by vm.display.collectAsStateWithLifecycle()
             val profile = remember(display.uiProfileMode) { UiProfileDetector.detect(this, display.uiProfileMode) }
@@ -104,6 +105,19 @@ class HomeActivity : ComponentActivity() {
         consumeAutoPhone(intent)
         consumeRecovery(intent)
         consumeCarSettings(intent)
+        consumeLauncher(intent)
+    }
+
+    /**
+     * The stereo's launcher icon during a connected session: back to the projection instead of Home
+     * (Home is singleTask, so the icon closed the projection above it and left the driver here).
+     */
+    private fun consumeLauncher(intent: Intent) {
+        val live = vm.link.value.stage == LinkStage.CONNECTED
+        if (!launcherReturnsToProjection(intent.action, intent.categories, intent.hasExtra("page"), live)) return
+        if (!UiPreferences(this).setupDone) return
+        com.carlink.core.diagnostics.EventLog.add("CarLink", "launcher icon during a session: returning to the projection")
+        vm.returnToProjection()
     }
 
     /** The car tile in CarPlay / Android Auto opens Settings; the phone session keeps running. */

@@ -280,6 +280,7 @@ class VideoDecoder(
     // healthy link is the signature of a burst after the link went quiet.
     @Volatile private var inputWaitMs = 0L
     private var lastThroughputLogMs = 0L
+    private var quietThroughputWindows = 0 // CarLink
     private var lastLoggedFramesFed = 0L
     private var lastLoggedFramesDropped = 0L
     private var lastLoggedFramesRendered = 0L
@@ -1775,6 +1776,10 @@ class VideoDecoder(
 
         val renderedFps = rendered * 1000 / elapsed
         val fedFps = fed * 1000 / elapsed
+        // CarLink: a window that lost frames is logged at once, a healthy one once a minute (it was 1 line / 5 s).
+        val healthy = dropped == 0L && skipped == 0L && renderedFps >= fedFps - 2
+        if (healthy && ++quietThroughputWindows < 12) return reportBackpressure(elapsed, inputWait, dropped)
+        quietThroughputWindows = 0
         AppLog.i(
             "Throughput over ${elapsed}ms: rendered=$rendered (${renderedFps}fps), " +
                 "fed=$fed (${fedFps}fps), dropped=$dropped, skipped=$skipped, " +

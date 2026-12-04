@@ -352,6 +352,16 @@ class SessionManagerTest {
         assertFalse((m.state.value as SessionState.Blocked).turningOnHotspot)
     }
 
+    @Test fun tryAgainSwitchesADroppedCarHotspotOnAgain() {
+        problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
+        env.hotspotAvailable = true
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        env.hotspotDone!!(false); idle()
+        m.retry(); idle()
+        assertEquals(2, env.hotspotTries)
+    }
+
     @Test fun aHotspotThatStaysOffIsTriedOnlyOncePerStart() { // #36
         problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
         env.hotspotAvailable = true

@@ -38,6 +38,8 @@ class TextureProjectionView @JvmOverloads constructor(
     // rather than applying backpressure the decoder could notice.
     private var drawnSinceLogValue: Long = 0L
     private var lastDrawLogMs: Long = 0L
+    private var quietDrawWindows = 0 // CarLink
+    private var loggedLongFrames = 0L // CarLink
     private val drawLogIntervalMs = 5000L
 
     init {
@@ -114,7 +116,12 @@ class TextureProjectionView @JvmOverloads constructor(
             val elapsed = now - lastDrawLogMs
             if (elapsed >= drawLogIntervalMs) {
                 val fps = drawnSinceLogValue * 1000 / elapsed
-                AppLog.i("TextureProjectionView: displayed $drawnSinceLogValue frames in ${elapsed}ms (${fps}fps), longFrames=$longFrameEventsValue")
+                // CarLink: at once when a long frame came in the window, else once a minute (it was 1 line / 5 s).
+                if (longFrameEventsValue != loggedLongFrames || ++quietDrawWindows >= 12) {
+                    quietDrawWindows = 0
+                    loggedLongFrames = longFrameEventsValue
+                    AppLog.i("TextureProjectionView: displayed $drawnSinceLogValue frames in ${elapsed}ms (${fps}fps), longFrames=$longFrameEventsValue")
+                }
                 drawnSinceLogValue = 0L
                 lastDrawLogMs = now
             }

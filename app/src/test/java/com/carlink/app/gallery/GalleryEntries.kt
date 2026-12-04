@@ -243,6 +243,12 @@ private fun diagnosticsEntries(): List<GalleryEntry> = listOf(
     GalleryEntry("diagnostics", "idle") {
         DiagnosticsContent(DiagnosticsUi(LinkState.Idle, null, null, previewChecks, previewLog()), GalleryDiagnosticsActions)
     },
+    // The stereo's system restarted twice under Wi-Fi Direct (WifiDirectCrashGuard): skipped since a date, with Try Wi-Fi Direct again.
+    GalleryEntry("diagnostics", "wifi-direct-skipped") {
+        DiagnosticsContent(DiagnosticsUi(LinkState.Idle, null, null,
+            listOf(com.carlink.app.diagnostics.Checks.wifiDirect(hasFeature = true, skippedSince = 1_764_700_000_000L)), previewLog()),
+            GalleryDiagnosticsActions)
+    },
     // An FYT-type stereo whose Bluetooth is a ZLink-type module: the warning keeps the summary from "Everything looks ready".
     GalleryEntry("diagnostics", "stereo-bluetooth-external") {
         DiagnosticsContent(DiagnosticsUi(LinkState.Idle, null, null, com.carlink.app.ui.diagnostics.previewStereoChecks(),

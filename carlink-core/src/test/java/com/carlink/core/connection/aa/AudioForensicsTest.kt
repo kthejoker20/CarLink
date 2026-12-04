@@ -4,6 +4,8 @@ import android.app.Application
 import android.media.AudioManager
 import com.andrerinas.openheadunit.aap.protocol.Channel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -18,6 +20,31 @@ class AudioForensicsTest {
         assertEquals("IN_CALL", AudioForensics.modeName(AudioManager.MODE_IN_CALL))
         assertEquals("IN_COMMUNICATION", AudioForensics.modeName(AudioManager.MODE_IN_COMMUNICATION))
         assertEquals("MODE_7", AudioForensics.modeName(7))
+    }
+
+    @Test fun aKnobStepIsLoggedOnceNotOncePerStreamThatFollowsIt() {
+        assertFalse("music itself", AudioForensics.mirroredVolume(stream = 3, alias = 3))
+        assertTrue("TTS follows music", AudioForensics.mirroredVolume(stream = 9, alias = 3))
+        assertFalse("no alias in the broadcast", AudioForensics.mirroredVolume(stream = 3, alias = -1))
+    }
+
+    @Test fun anAskLastsAnHourAcrossSessionsAndRestartsThenEndsItself() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences("audio-log-test", 0)
+        prefs.edit().clear().commit()
+        val t0 = 1_000_000_000_000L
+        assertFalse("not asked: nothing runs", AudioForensics.startIfAsked(app, prefs, t0))
+        prefs.edit().putBoolean(AudioForensics.ENABLED_KEY, true).commit()
+        assertTrue(AudioForensics.startIfAsked(app, prefs, t0))
+        AudioForensics.stop()
+        assertTrue("the next session, or the app after a restart, still records", AudioForensics.startIfAsked(app, prefs, t0 + 20 * 60_000))
+        AudioForensics.stop()
+        assertFalse("over after an hour", AudioForensics.startIfAsked(app, prefs, t0 + AudioForensics.LASTS_MILLIS + 1))
+        assertFalse(prefs.getBoolean(AudioForensics.ENABLED_KEY, true))
+        // Asked again later: a fresh hour.
+        prefs.edit().putBoolean(AudioForensics.ENABLED_KEY, true).commit()
+        assertTrue(AudioForensics.startIfAsked(app, prefs, t0 + 5 * AudioForensics.LASTS_MILLIS))
+        AudioForensics.stop()
     }
 
     /** A whole session's calls never throw: read-only, every system read guarded. */
