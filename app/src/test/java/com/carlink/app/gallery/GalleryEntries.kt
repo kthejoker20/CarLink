@@ -212,6 +212,11 @@ private fun homeEntries(): List<GalleryEntry> = with(HomeFakes) { listOf(
     home("failed-external-bluetooth") {
         HomeContent(ui(link = failed(LinkProblem.EXTERNAL_BLUETOOTH, engine = Engine.ANDROID_AUTO), phones = listOf(pixel)), actions)
     },
+    // A ZJ socket stereo (#129): Android Auto goes through the module, so only CarPlay is named.
+    home("failed-external-bluetooth-carplay") {
+        HomeContent(ui(link = failed(LinkProblem.EXTERNAL_BLUETOOTH), stereo = com.carlink.core.detect.StereoBluetooth.ZJ_SOCKET)
+            .let { it.copy(connection = it.connection.copy(wirelessOnExternalBluetooth = true)) }, actions)
+    },
     // Idle on such a stereo (issue #6, FYT/ZJ unit): the cable, before the driver taps a Connect that can only fail.
     home("cable-only-iphone") {
         HomeContent(ui(stereo = com.carlink.core.detect.StereoBluetooth.EXTERNAL_UNKNOWN, network = NetworkPreview(com.carlink.core.settings.WirelessPath.WIFI_DIRECT, null)), actions)
@@ -246,7 +251,7 @@ private fun diagnosticsEntries(): List<GalleryEntry> = listOf(
     // The stereo's system restarted twice under Wi-Fi Direct (WifiDirectCrashGuard): skipped since a date, with Try Wi-Fi Direct again.
     GalleryEntry("diagnostics", "wifi-direct-skipped") {
         DiagnosticsContent(DiagnosticsUi(LinkState.Idle, null, null,
-            listOf(com.carlink.app.diagnostics.Checks.wifiDirect(hasFeature = true, skippedSince = 1_764_700_000_000L)), previewLog()),
+            listOf(com.carlink.app.diagnostics.Checks.wifiDirect(hasFeature = true, skippedSince = 1_796_212_800_000L)), previewLog()),
             GalleryDiagnosticsActions)
     },
     // An FYT-type stereo whose Bluetooth is a ZLink-type module: the warning keeps the summary from "Everything looks ready".

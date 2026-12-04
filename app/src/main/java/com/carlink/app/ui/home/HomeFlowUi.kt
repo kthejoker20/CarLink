@@ -328,18 +328,24 @@ private fun heroActions(mode: HomeMode, ui: HomeUi, actions: HomeActions, local:
 @Composable
 internal fun failureActionsFor(ui: HomeUi): List<FailureAction> =
     failureActions(ui.home.link.problem, ui.home.link.path ?: ui.network?.path, wifiDirectHere(),
-        failedPhone(ui) != null && offersRepair(ui.home.link), otherWifiKnown = wifiMismatch(ui.network) != null)
+        failedPhone(ui) != null && offersRepair(ui.home.link), otherWifiKnown = wifiMismatch(ui.network) != null,
+        directBlocked = wifiDirectCrashesStereo())
 
 /** What a failure action says and does. */
 @Composable
 private fun failureAction(action: FailureAction, ui: HomeUi, actions: HomeActions, local: HomeLocal): HeroAction? {
     val problem = ui.home.link.problem
+    val context = LocalContext.current
     return when (action) {
         FailureAction.ONE_TAP_FIX -> oneTapFix(problem)?.let { (label, _) -> HeroAction(stringResource(label)) { problem?.let(actions::fix) } }
         FailureAction.USE_DIRECT -> HeroAction(stringResource(R.string.carlink_home_fix_use_direct)) {
             // Refused / never reached: the fix also connects again.
             if (problem in WIFI_RETRY_PROBLEMS && problem != null) actions.fix(problem)
             else actions.setConnectionMethod(ConnectionMethod.WIFI_DIRECT)
+        }
+        FailureAction.TRY_DIRECT_AGAIN -> HeroAction(stringResource(R.string.carlink_diag_p2p_try_again)) {
+            com.carlink.core.connection.WifiDirectCrashGuard.tryAgain(context)
+            actions.retry()
         }
         // Never given: ask for it right here; saving connects again.
         FailureAction.ENTER_WIFI -> HeroAction(stringResource(R.string.carlink_home_same_wifi_enter), local.wifiPassword)
@@ -348,6 +354,8 @@ private fun failureAction(action: FailureAction, ui: HomeUi, actions: HomeAction
         // Coming back from Android Auto's settings tries again by itself (rememberProblemFix).
         FailureAction.AA_SETTINGS -> HeroAction(stringResource(R.string.carlink_home_open_aa_settings)) { problem?.let(actions::fix) }
         FailureAction.CABLE_HELP -> HeroAction(stringResource(R.string.carlink_home_how_to_connect), local.cableHelp)
+        // Home's Bluetooth chip sheet; the pick re-checks the blocked start (CarLinkViewModel.setUseAndroidBluetooth).
+        FailureAction.SCREEN_BLUETOOTH -> HeroAction(stringResource(R.string.carlink_home_use_screen_bt), actions::chooseBluetooth)
         FailureAction.REPAIR -> HeroAction(stringResource(R.string.carlink_repair_action), local.repair)
         FailureAction.RETRY -> HeroAction(stringResource(R.string.carlink_home_try_again), actions::retry)
         FailureAction.DIAGNOSTICS -> HeroAction(stringResource(R.string.carlink_home_diagnostics)) { actions.navigate(Route.DIAGNOSTICS) }
@@ -361,11 +369,12 @@ private fun failureAction(action: FailureAction, ui: HomeUi, actions: HomeAction
 @DrawableRes
 private fun failureIcon(action: FailureAction, problem: LinkProblem?): Int = when (action) {
     FailureAction.ONE_TAP_FIX -> oneTapFix(problem)?.second ?: R.drawable.carlink_ic_check
-    FailureAction.USE_DIRECT -> R.drawable.carlink_ic_p2p
+    FailureAction.USE_DIRECT, FailureAction.TRY_DIRECT_AGAIN -> R.drawable.carlink_ic_p2p
     FailureAction.ENTER_WIFI -> R.drawable.carlink_ic_lock
     FailureAction.PAIR, FailureAction.BLUETOOTH_SETTINGS -> R.drawable.carlink_ic_bluetooth
     FailureAction.AA_SETTINGS -> R.drawable.carlink_ic_settings
     FailureAction.CABLE_HELP -> R.drawable.carlink_ic_usb
+    FailureAction.SCREEN_BLUETOOTH -> R.drawable.carlink_ic_tablet_android
     FailureAction.REPAIR -> R.drawable.carlink_ic_bluetooth_searching
     FailureAction.RETRY -> R.drawable.carlink_ic_refresh
     FailureAction.DIAGNOSTICS -> R.drawable.carlink_ic_monitor_heart
