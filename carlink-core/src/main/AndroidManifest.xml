@@ -145,7 +145,10 @@
         <!-- ============================== Android Auto engine (DiAuto), ":aa" process ============================== -->
 
         <!-- Not exported (DA§10.9): only the backend's own explicit intents open the projection. -->
-        <activity android:name="com.andrerinas.openheadunit.aap.AapProjectionActivity" android:exported="false" android:process=":aa" tools:node="merge" tools:replace="android:exported" />
+        <!-- Its own task, like CarPlay's screen: Home is singleTask, so anything that opened Home (the
+             stereo's launcher icon, the car tile) finished a projection sitting above it in Home's task,
+             and returning rebuilt the screen and restarted the video decoder (MT8163 stereo 2026-12-05). -->
+        <activity android:name="com.andrerinas.openheadunit.aap.AapProjectionActivity" android:exported="false" android:process=":aa" android:taskAffinity="${applicationId}.androidauto" tools:node="merge" tools:replace="android:exported" />
         <!-- Kept because DiAuto toggles it at runtime; never matched by the system any more. -->
         <activity android:name="com.andrerinas.openheadunit.app.UsbAttachedActivity" android:exported="false" android:process=":aa" tools:node="merge" tools:replace="android:exported">
             <intent-filter tools:node="removeAll" />
