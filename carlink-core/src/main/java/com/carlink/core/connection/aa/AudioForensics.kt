@@ -60,11 +60,13 @@ object AudioForensics {
         val saved = prefs.getLong(UNTIL_KEY, 0L)
         val until = when {
             saved == 0L -> (now + LASTS_MILLIS).also { prefs.edit().putLong(UNTIL_KEY, it).apply() }
-            // Over, or the stereo's clock moved so far that the end means nothing any more.
-            now > saved || saved - now > LASTS_MILLIS -> {
+            now > saved -> {
                 prefs.edit().putBoolean(ENABLED_KEY, false).remove(UNTIL_KEY).apply()
                 return false
             }
+            // The clock is far behind the end: a stereo whose clock starts in the past after a restart (MT8163),
+            // the case the hour across restarts is for. The ask holds: a fresh hour from now.
+            saved - now > LASTS_MILLIS -> (now + LASTS_MILLIS).also { prefs.edit().putLong(UNTIL_KEY, it).apply() }
             else -> saved
         }
         AppLog.i("$P recording this session (asked in Diagnostics); it stays on for an hour from the first one")
@@ -261,7 +263,7 @@ object AudioForensics {
         ctx.contentResolver.query(Settings.System.CONTENT_URI, arrayOf("name", "value"), null, null, null)?.use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(0) ?: continue
-                if (SETTING_WORDS.any { name.contains(it, ignoreCase = true) }) rows[name] = c.getString(1) ?: "null"
+                if (SETTING_WORDS.any { name.contains(it, ignoreCase = true) } && !personal(name)) rows[name] = c.getString(1) ?: "null"
             }
         }
         rows as Map<String, String>
@@ -285,7 +287,8 @@ object AudioForensics {
     private fun devices(ctx: Context) {
         val am = ctx.getSystemService(AudioManager::class.java) ?: return
         runCatching {
-            val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).joinToString { "${it.type}:${it.productName}" }
+            // The type only: a Bluetooth output's name is the remote device's (a phone's) name.
+            val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).joinToString { "${it.type}" }
             AppLog.i("$P outputs: $outs")
         }
     }
@@ -368,6 +371,10 @@ object AudioForensics {
      * the phone permission, which DiAuto has; a hands-free call's number): never in the log.
      */
     internal fun carriesNumber(key: String) = key.contains("number", ignoreCase = true)
+
+    /** A settings row that can hold a phone number, a device name or an address (`bt_last_call_number`, `bt_phone_name`). */
+    internal fun personal(name: String) = carriesNumber(name) || PERSONAL_WORDS.any { name.contains(it, ignoreCase = true) }
+    private val PERSONAL_WORDS = listOf("name", "addr", "mac", "contact", "imei", "serial")
 
     /** A hands-free call's text carries the phone number: never in the log. */
     internal fun maskNumbers(text: String): String = text.replace(Regex("mNumber: [^,}]*"), "mNumber: [masked]")

@@ -63,6 +63,29 @@ class AudioForensicsTest {
         AudioForensics.stop()
     }
 
+    @Test fun aStereoClockThatStartsBehindAfterARestartKeepsTheAsk() {
+        // MT8163: the clock reads far in the past after boot; the ask must outlive the restart.
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences("audio-log-clock-test", 0)
+        prefs.edit().clear().putBoolean(AudioForensics.ENABLED_KEY, true).commit()
+        val t0 = 1_000_000_000_000L
+        assertTrue(AudioForensics.startIfAsked(app, prefs, t0))
+        AudioForensics.stop()
+        val behind = t0 - 300L * 24 * 60 * 60_000
+        assertTrue("a fresh hour, not a cancelled ask", AudioForensics.startIfAsked(app, prefs, behind))
+        assertTrue(prefs.getBoolean(AudioForensics.ENABLED_KEY, false))
+        assertEquals(behind + AudioForensics.LASTS_MILLIS, prefs.getLong(AudioForensics.UNTIL_KEY, 0L))
+        AudioForensics.stop()
+    }
+
+    @Test fun personalSettingsRowsAreLeftOut() {
+        assertTrue(AudioForensics.personal("bt_last_call_number"))
+        assertTrue(AudioForensics.personal("bt_phone_name"))
+        assertTrue(AudioForensics.personal("bt_mac_addr"))
+        assertFalse(AudioForensics.personal("volume_music"))
+        assertFalse(AudioForensics.personal("bt_call_volume"))
+    }
+
     @Test fun phoneNumbersNeverReachTheLog() {
         assertTrue(AudioForensics.carriesNumber("incoming_number"))
         assertTrue(AudioForensics.carriesNumber("android.bluetooth.headsetclient.extra.NUMBER"))

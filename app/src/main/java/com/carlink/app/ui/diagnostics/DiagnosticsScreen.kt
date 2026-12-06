@@ -184,11 +184,18 @@ fun DiagnosticsScreen(vm: CarLinkViewModel, onBack: () -> Unit, openSettings: (S
     val log = rememberConnectionLog()
     // The ask lives in the ":aa" process's settings, which clears it when the recorded session starts.
     var recordSound by remember { mutableStateOf(false) }
+    // Taps write in order, one at a time; a read that a tap overtook does not overwrite the tap's label.
+    val soundWrites = remember { Dispatchers.IO.limitedParallelism(1) }
+    var soundTaps by remember { mutableIntStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(resumes) {
-        recordSound = withContext(Dispatchers.IO) {
+        val taps = soundTaps
+        val stored = withContext(soundWrites) {
+            // Reading starts ":aa" (the settings provider lives there): not on a unit that keeps it stopped.
+            if (!com.carlink.core.connection.EnginePrewarmPolicy.mayStartForRead(context)) return@withContext false
             val b = AndroidAutoSettings.read(context, listOf(AudioForensics.ENABLED_KEY, AudioForensics.UNTIL_KEY))
             AudioForensics.recording(b.getBoolean(AudioForensics.ENABLED_KEY, false), b.getLong(AudioForensics.UNTIL_KEY, 0L))
         }
+        if (taps == soundTaps) recordSound = stored
     }
 
     // A permission is asked for once from here; after that (or when Android stops showing the
@@ -250,7 +257,8 @@ fun DiagnosticsScreen(vm: CarLinkViewModel, onBack: () -> Unit, openSettings: (S
                 // The engine starts or stops recording at once when a session runs (AaEngineHooks).
                 val ask = !recordSound
                 recordSound = ask
-                scope.launch(Dispatchers.IO) {
+                soundTaps++
+                scope.launch(soundWrites) {
                     // A new ask, or a stop, forgets the last hour's end (null removes it): a new ask gets a whole hour.
                     AndroidAutoSettings.write(context, android.os.Bundle().apply {
                         putBoolean(AudioForensics.ENABLED_KEY, ask)

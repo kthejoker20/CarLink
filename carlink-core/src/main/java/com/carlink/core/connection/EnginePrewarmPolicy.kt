@@ -17,6 +17,21 @@ object EnginePrewarmPolicy {
     /** A nominal 3 GB unit reports 2.6-2.9 GB (firmware carve-outs); a 2 GB one at most ~1.95 GB. */
     const val THREE_GB_CLASS_MB = 2_500L
 
+    /**
+     * Whether a main-process read of Android Auto's settings may start ":aa" (its provider lives there): it runs
+     * already, or this unit would hold it warm anyway. Diagnostics started it on iPhone-only low-memory units.
+     */
+    fun mayStartForRead(context: android.content.Context): Boolean {
+        val app = context.applicationContext
+        val aa = "${app.packageName}:aa"
+        val running = runCatching {
+            app.getSystemService(android.app.ActivityManager::class.java)?.runningAppProcesses.orEmpty().any { it.processName == aa }
+        }.getOrDefault(false)
+        if (running) return true
+        val known = runCatching { com.carlink.core.detect.KnownPhones(app).all().values }.getOrDefault(emptyList())
+        return shouldPrewarm(DeviceCapabilities.signals(app), known)
+    }
+
     fun memoryTight(signals: DeviceSignals): Boolean =
         signals.lowRamDevice || signals.totalRamMb in 1..DeviceSignals.LOW_END_RAM_MB
 
