@@ -35,6 +35,10 @@ RELEASE_PKG="com.carlink.app"
 SHOTS="/tmp/carlink-shots"
 export ANDROID_HOME="$HOME/android-sdk"
 export ANDROID_SDK_ROOT="$HOME/android-sdk"  # Gradle refuses to configure when the two disagree (the shell sets /opt/android-sdk).
+# A shell without Java (no JAVA_HOME, no java on the PATH) cannot start gradlew at all: use this PC's JDK 25.
+if [ -z "${JAVA_HOME:-}" ] && ! command -v java >/dev/null 2>&1 && [ -x "$HOME/android-dev/jdk25/bin/java" ]; then
+    export JAVA_HOME="$HOME/android-dev/jdk25"
+fi
 
 case "$SERIAL" in emulator-*|"$TABLET") ;; *) echo "refusing unknown target $SERIAL" >&2; exit 2 ;; esac
 adb_e() { "$ADB" -s "$SERIAL" "$@"; }
@@ -47,10 +51,22 @@ ensure_emulator() {
   fi
 }
 
+# The CarPlay authentication files live only in ~/.carlink-private (never in the repository). An APK built
+# without them has no CarPlay, and nothing said so on a PC that had lost them (2026-12-05): refuse instead.
+require_carplay_auth() {
+    local dir="$HOME/.carlink-private/offline-mfi"
+    if [ -f "$dir/identity.pk8" ] && [ -f "$dir/certificate.p7b" ]; then return 0; fi
+    if [ "${CARLINK_NO_CARPLAY_AUTH:-}" = 1 ]; then echo "WARNING: building without CarPlay authentication ($dir is incomplete); CarPlay will not work in this APK" >&2; return 0; fi
+    echo "$dir/identity.pk8 or certificate.p7b is missing: CarPlay would not work in this APK." >&2
+    echo "Restore both files there, or set CARLINK_NO_CARPLAY_AUTH=1 to build without CarPlay." >&2
+    exit 1
+}
+
 cmd="${1:-}"; shift || true
 case "$cmd" in
   build)
     cd "$ROOT"
+    require_carplay_auth
     auth=()
     [ -f "$HOME/.carlink-private/offline-mfi/identity.pk8" ] && auth=(env DIPLAY_AUTH_ASSETS_DIR="$HOME/.carlink-private")
     "${auth[@]}" "${GRADLE_LOCK[@]}" ./gradlew --no-daemon -q :app:assembleDebug
@@ -68,6 +84,7 @@ case "$cmd" in
     # -Pcarlink.emulatorAbi=true via CARLINK_GRADLE_ARGS for the emulator). Without a release
     # keystore in ANDROID_KEYSTORE_*, it is signed with the local debug key: for testing only.
     cd "$ROOT"
+    require_carplay_auth
     auth=()
     [ -f "$HOME/.carlink-private/offline-mfi/identity.pk8" ] && auth=(DIPLAY_AUTH_ASSETS_DIR="$HOME/.carlink-private")
     sign=()
