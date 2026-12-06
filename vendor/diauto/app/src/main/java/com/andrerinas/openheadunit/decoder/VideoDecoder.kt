@@ -1776,8 +1776,9 @@ class VideoDecoder(
 
         val renderedFps = rendered * 1000 / elapsed
         val fedFps = fed * 1000 / elapsed
-        // CarLink: a window that lost frames is logged at once, a healthy one once a minute (it was 1 line / 5 s).
-        val healthy = dropped == 0L && skipped == 0L && renderedFps >= fedFps - 2
+        // CarLink: a window that lost frames, or had none (a stalled stream: the case most worth reporting), is
+        // logged at once, a healthy one once a minute (it was 1 line / 5 s).
+        val healthy = fed > 0L && rendered > 0L && dropped == 0L && skipped == 0L && renderedFps >= fedFps - 2
         if (healthy && ++quietThroughputWindows < 12) return reportBackpressure(elapsed, inputWait, dropped)
         quietThroughputWindows = 0
         AppLog.i(

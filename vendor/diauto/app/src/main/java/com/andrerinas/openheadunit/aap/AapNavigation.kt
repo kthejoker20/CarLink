@@ -183,7 +183,8 @@ class AapNavigation(
         com.andrerinas.openheadunit.hud.DashboardGuidance.latest = if (turnCard) mapped else null
         // CarLink: only where a BYD output or the turn card reads it; on other cars this line came with every
         // navigation message (about one a second) and was 40 % of a day's shared log.
-        if (mapped != null) AppLog.i("BYD nav input event=$navEventType enabled=${settings.bydNavigationEnabled} " +
+        // On whether one is on, not on a mapped frame: no frame (not ACTIVE, unknown maneuver) is what the line explains.
+        if (settings.bydNavigationEnabled || turnCard) AppLog.i("BYD nav input event=$navEventType enabled=${settings.bydNavigationEnabled} " +
             "status=${snapshot.clusterStatus?.payload?.status} steps=${snapshot.navigationState?.payload?.stepsCount} " +
             "legacy=${snapshot.nextTurnDetail?.payload?.nextTurn} position=${snapshot.currentPosition != null} " +
             "distance=${bydFrame?.distanceMeters} icon=${bydFrame?.clusterIcon}")
