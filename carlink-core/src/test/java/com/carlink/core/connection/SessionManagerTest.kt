@@ -362,6 +362,49 @@ class SessionManagerTest {
         assertEquals(2, env.hotspotTries)
     }
 
+    @Test fun theRestartAfterBluetoothOffSwitchesTheCarHotspotOnAgain() {
+        // Ignition off ended the session; the hotspot CarLink switched on at boot is off after the stereo slept.
+        problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
+        env.hotspotAvailable = true
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        problems = { _, _ -> emptyList() }
+        env.hotspotDone!!(true); idle()
+        androidAuto.emit(AdapterEvent.Connected); idle()
+        problems = { _, _ -> listOf(Problem.BLUETOOTH_OFF) }
+        androidAuto.emit(AdapterEvent.Failed(FailureReason.BLUETOOTH_OFF, "Bluetooth is off")); idle()
+        assertEquals(SessionState.Idle, m.state.value)
+        problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
+        m.onSettingsChanged(); idle()
+        assertEquals("switched on again for the restart", 2, env.hotspotTries)
+    }
+
+    @Test fun androidAutoEndingOnTheCableOrByTheExitMenuOpensHome() {
+        // Its screen has its own task: closing it showed the radio, not Home.
+        val m = manager()
+        usbPresent = true
+        m.onUsbPhone(PhoneKind.ANDROID, "Pixel", null); idle()
+        androidAuto.emit(AdapterEvent.Connected); idle()
+        log.clear()
+        androidAuto.emit(AdapterEvent.Ended(byUser = false)); idle()
+        assertTrue("the phone ended it, still plugged in", "home" in log)
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        androidAuto.emit(AdapterEvent.Connected); idle()
+        log.clear()
+        androidAuto.emit(AdapterEvent.Ended(byUser = true)); idle()
+        assertTrue("the exit menu's Stop", "home" in log)
+    }
+
+    @Test fun anAndroidAutoFailureOpensHomeWhereItsTryAgainIs() {
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        androidAuto.emit(AdapterEvent.Connected); idle()
+        log.clear()
+        androidAuto.emit(AdapterEvent.Failed(FailureReason.BLUETOOTH_OFF, "Bluetooth is off")); idle()
+        assertTrue(m.state.value is SessionState.Failed)
+        assertTrue("home" in log)
+    }
+
     @Test fun aHotspotThatStaysOffIsTriedOnlyOncePerStart() { // #36
         problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
         env.hotspotAvailable = true

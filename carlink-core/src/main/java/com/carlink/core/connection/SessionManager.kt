@@ -1086,7 +1086,10 @@ class SessionManager(
                 note("${plan.engine} session ended${if (event.byUser) " by the driver" else ""}")
                 // The phone left (unplugged, or gone from the car's Wi-Fi and Bluetooth): Home, not
                 // the engine's waiting screen.
-                if (!event.byUser && (request.transport == Transport.WIRELESS || !environment.usbPhonePresent(plan.engine))) {
+                // Android Auto's screen has its own task: closing it shows whatever was under it (the radio, the
+                // launcher), not Home, whichever way it ended (the exit menu's Stop, the phone ending on the cable).
+                if (plan.engine == Engine.ANDROID_AUTO ||
+                    !event.byUser && (request.transport == Transport.WIRELESS || !environment.usbPhonePresent(plan.engine))) {
                     environment.returnHome()
                 }
                 if (event.byUser) environment.autoConnectPaused = true
@@ -1322,6 +1325,9 @@ class SessionManager(
         note("${request.engine} ended: this screen's Bluetooth went off; starting again when it is back")
         stop()
         bluetoothOffRequest = request
+        // The restart is a new start of the same request: a car hotspot switched on for its first start is off
+        // after the stereo slept, and "once per start" must let it be switched on again.
+        if (hotspotTriedFor === request) hotspotTriedFor = null
     }
 
     private fun failSession(a: Attempt, reason: FailureReason, detail: String?) {
@@ -1342,6 +1348,8 @@ class SessionManager(
         environment.onEngaged(null)
         stopEngine(a.plan.engine, groupUp = a.plan.path == WirelessPath.WIFI_DIRECT)
         _state.value = SessionState.Failed(a.request, a.plan.path, reason, detail, a.stage)
+        // The failure and its Try again are on Home; Android Auto's screen (its own task) closes onto the radio.
+        if (a.plan.engine == Engine.ANDROID_AUTO) environment.returnHome()
         restartReturnedUsbPhone(a.request)
     }
 
