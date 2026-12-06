@@ -1327,7 +1327,10 @@ class SessionManager(
     private fun failSession(a: Attempt, reason: FailureReason, detail: String?) {
         recordProjectionLoss()
         if (scheduleWirelessRecovery(a, reason, detail)) return
-        if (reason == FailureReason.BLUETOOTH_OFF && endsQuietlyWithoutBluetooth(a.request)) return endForBluetoothOff(a.request)
+        // Only while Bluetooth reads off here too: the wait is for its "on", which has already come when the
+        // engine's report arrived late or was about another radio, and then nothing would start the session again.
+        if (reason == FailureReason.BLUETOOTH_OFF && endsQuietlyWithoutBluetooth(a.request) &&
+            Problem.BLUETOOTH_OFF in environment.preflight(a.request, null)) return endForBluetoothOff(a.request)
         note("${a.plan.engine} failed: $reason${detail?.let { " ($it)" } ?: ""}")
         // The engine's stop re-enumerates a USB phone; that attach must not restart the failed
         // session over and over while the failure ("unplug and plug in again") is on screen.

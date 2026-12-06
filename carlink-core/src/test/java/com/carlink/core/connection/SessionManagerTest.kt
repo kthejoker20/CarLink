@@ -1510,11 +1510,11 @@ class SessionManagerTest {
         val m = manager()
         m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
         androidAuto.emit(AdapterEvent.Connected); idle()
+        problems = { _, _ -> listOf(Problem.BLUETOOTH_OFF) }
         androidAuto.emit(AdapterEvent.Failed(FailureReason.BLUETOOTH_OFF, "Bluetooth is off")); idle()
         assertEquals(SessionState.Idle, m.state.value)
         assertTrue(notes.any { "this screen's Bluetooth went off" in it })
         assertEquals(1, starts.size)
-        problems = { _, _ -> listOf(Problem.BLUETOOTH_OFF) }
         m.onSettingsChanged(); idle() // Wi-Fi came on first
         assertEquals("Bluetooth is still off", 1, starts.size)
         problems = { _, _ -> emptyList() }
@@ -1525,12 +1525,26 @@ class SessionManagerTest {
         assertEquals("only once", 2, starts.size)
     }
 
-    @Test fun aSessionEndedByBluetoothOffStaysEndedAfterTheDriverDisconnects() {
+    @Test fun anEnginesBluetoothOffWhileBluetoothIsOnHereIsAFailureTheDriverSees() {
+        // The engine's report came after Bluetooth was back (or was about another radio): the "on" that a
+        // quiet end waits for has already passed, so going idle would leave no session and no message.
         val m = manager()
         m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
         androidAuto.emit(AdapterEvent.Connected); idle()
         androidAuto.emit(AdapterEvent.Failed(FailureReason.BLUETOOTH_OFF, "Bluetooth is off")); idle()
+        assertEquals(FailureReason.BLUETOOTH_OFF, (m.state.value as SessionState.Failed).reason)
+        m.retry(); idle()
+        assertEquals(2, starts.size)
+    }
+
+    @Test fun aSessionEndedByBluetoothOffStaysEndedAfterTheDriverDisconnects() {
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        androidAuto.emit(AdapterEvent.Connected); idle()
+        problems = { _, _ -> listOf(Problem.BLUETOOTH_OFF) }
+        androidAuto.emit(AdapterEvent.Failed(FailureReason.BLUETOOTH_OFF, "Bluetooth is off")); idle()
         m.disconnect(); idle()
+        problems = { _, _ -> emptyList() }
         m.onSettingsChanged(); idle()
         assertEquals(1, starts.size)
         assertEquals(SessionState.Idle, m.state.value)
