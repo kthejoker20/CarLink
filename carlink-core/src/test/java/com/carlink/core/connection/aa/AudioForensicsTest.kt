@@ -47,6 +47,22 @@ class AudioForensicsTest {
         AudioForensics.stop()
     }
 
+    @Test fun switchingTheAskOffForgetsItsHourSoTheNextAskGetsAWholeOne() {
+        val app = RuntimeEnvironment.getApplication()
+        val prefs = app.getSharedPreferences("audio-log-off-test", 0)
+        prefs.edit().clear().putBoolean(AudioForensics.ENABLED_KEY, true).commit()
+        val t0 = 1_000_000_000_000L
+        assertTrue(AudioForensics.startIfAsked(app, prefs, t0))
+        prefs.edit().putBoolean(AudioForensics.ENABLED_KEY, false).commit()
+        AudioForensics.switchedOff(prefs)
+        // Two hours later, with no session start in between: the first ask's end is long past.
+        prefs.edit().putBoolean(AudioForensics.ENABLED_KEY, true).commit()
+        assertTrue(AudioForensics.startIfAsked(app, prefs, t0 + 2 * AudioForensics.LASTS_MILLIS))
+        assertTrue(prefs.getBoolean(AudioForensics.ENABLED_KEY, false))
+        assertTrue("a whole hour", AudioForensics.startIfAsked(app, prefs, t0 + 3 * AudioForensics.LASTS_MILLIS - 1))
+        AudioForensics.stop()
+    }
+
     /** A whole session's calls never throw: read-only, every system read guarded. */
     @Test fun aSessionRunsWithoutThrowing() {
         AudioForensics.start(RuntimeEnvironment.getApplication())

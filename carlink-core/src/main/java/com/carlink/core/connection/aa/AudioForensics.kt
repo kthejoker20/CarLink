@@ -34,7 +34,8 @@ import com.carlink.core.detect.SystemProps
  * Read-only: it never changes a volume or the audio mode.
  *
  * Off unless asked: Diagnostics › "Record sound details" ([ENABLED_KEY]) turns it on
- * for an hour, from the running Android Auto connection or the next one ([startIfAsked] ends it). It reads the stereo's whole
+ * for an hour, from the running Android Auto connection or the next one (it ends at the hour, in a session
+ * or at the next one's start). It reads the stereo's whole
  * settings table and every stream while a session runs, which is too much for every drive on a weak unit.
  */
 object AudioForensics {
@@ -56,18 +57,29 @@ object AudioForensics {
             if (prefs.contains(UNTIL_KEY)) prefs.edit().remove(UNTIL_KEY).apply()
             return false
         }
-        val until = prefs.getLong(UNTIL_KEY, 0L)
-        when {
-            until == 0L -> prefs.edit().putLong(UNTIL_KEY, now + LASTS_MILLIS).apply()
+        val saved = prefs.getLong(UNTIL_KEY, 0L)
+        val until = when {
+            saved == 0L -> (now + LASTS_MILLIS).also { prefs.edit().putLong(UNTIL_KEY, it).apply() }
             // Over, or the stereo's clock moved so far that the end means nothing any more.
-            now > until || until - now > LASTS_MILLIS -> {
+            now > saved || saved - now > LASTS_MILLIS -> {
                 prefs.edit().putBoolean(ENABLED_KEY, false).remove(UNTIL_KEY).apply()
                 return false
             }
+            else -> saved
         }
         AppLog.i("$P recording this session (asked in Diagnostics); it stays on for an hour from the first one")
-        start(ctx)
+        asked = prefs
+        start(ctx, endsInMillis = until - now)
         return true
+    }
+
+    /**
+     * The driver switched the ask off: stop now, and forget the hour's end, so that a later ask gets a
+     * whole hour of its own (the old end switched a new ask straight off again).
+     */
+    fun switchedOff(prefs: android.content.SharedPreferences) {
+        if (prefs.contains(UNTIL_KEY)) prefs.edit().remove(UNTIL_KEY).apply()
+        stop()
     }
     /**
      * 30 s, not 2 s: a poll reads every stream, the stereo's properties and the whole system settings
@@ -90,9 +102,11 @@ object AudioForensics {
     )
 
     /**
-     * The properties that answered at the first snapshot. One an app may not read (ZLink's on the
-     * MT8163 stereo) costs a libc error and an SELinux denial in the system log at every read, at
-     * every snapshot; it never becomes readable, so it is asked once.
+     * The properties that answered when all were last asked. One an app may not read (ZLink's on the
+     * MT8163 stereo) costs a libc error and an SELinux denial in the system log at every read, so the
+     * polls and prompts ask only these. An unset property reads the same as a forbidden one, and one
+     * can get its value later (`vendor.audiohal.hfp.aec`, likely only in a call): all are asked again
+     * at each session's start and after each broadcast (few, and mostly around calls).
      */
     @Volatile private var readableProps: List<String>? = null
 
@@ -105,6 +119,16 @@ object AudioForensics {
     private var lastPlayers: String? = null
     private var receiver: BroadcastReceiver? = null
     private var playbackCallback: Any? = null
+    /** The preferences the ask lives in, for [expire]. */
+    @Volatile private var asked: android.content.SharedPreferences? = null
+
+    /** The hour is over during a session: the ask clears itself here too, not only at the next session's start. */
+    private val expire = Runnable {
+        if (!running) return@Runnable
+        AppLog.i("$P the hour is over; recording stops")
+        asked?.edit()?.putBoolean(ENABLED_KEY, false)?.remove(UNTIL_KEY)?.apply()
+        stop()
+    }
 
     // Prompt tracking, written from the engine's audio threads.
     private class Prompt(var startedAt: Long = 0L, var lastWriteAt: Long = 0L, var peak: Int = 0, var bytes: Long = 0L)
@@ -125,15 +149,18 @@ object AudioForensics {
         handler ?: Handler(HandlerThread("carlink-audio-forensics").apply { start() }.looper).also { handler = it }
     }
 
-    /** The session's transport started: full snapshot, then watch. */
-    fun start(context: Context) {
+    /** The session's transport started: full snapshot, then watch, for [endsInMillis] at most. */
+    fun start(context: Context, endsInMillis: Long = LASTS_MILLIS) {
         val ctx = context.applicationContext
         app = ctx
-        thread().post {
+        val h = thread()
+        h.post {
+            h.removeCallbacks(expire)
+            h.postDelayed(expire, endsInMillis)
             if (running) return@post
             running = true
             AppLog.i("$P session start ${Build.MANUFACTURER}/${Build.MODEL} sdk=${Build.VERSION.SDK_INT}")
-            last = snapshot(ctx)
+            last = snapshot(ctx, allProps = true)
             last.forEach { (k, v) -> AppLog.i("$P  $k=$v") }
             devices(ctx)
             register(ctx)
@@ -150,6 +177,7 @@ object AudioForensics {
             diff("session end")
             running = false
             h.removeCallbacks(poll)
+            h.removeCallbacks(expire)
             unregister()
             synchronized(prompts) { prompts.clear() }
             AppLog.i("$P session end")
@@ -196,7 +224,7 @@ object AudioForensics {
     }
 
     /** Everything watched, as stable `key=value` pairs. */
-    private fun snapshot(ctx: Context): Map<String, String> {
+    private fun snapshot(ctx: Context, allProps: Boolean = false): Map<String, String> {
         val out = linkedMapOf<String, String>()
         val am = ctx.getSystemService(AudioManager::class.java) ?: return out
         out["mode"] = modeName(am.mode)
@@ -211,10 +239,11 @@ object AudioForensics {
             }.getOrElse { "? (${it.javaClass.simpleName})" }
         }
         val answered = ArrayList<String>()
-        (readableProps ?: ALL_PROPS).forEach { key ->
+        val all = allProps || readableProps == null
+        (if (all) ALL_PROPS else readableProps.orEmpty()).forEach { key ->
             SystemProps.get(key)?.takeIf { it.isNotEmpty() }?.let { out["prop.$key"] = it; answered += key }
         }
-        if (readableProps == null) readableProps = answered
+        if (all) readableProps = answered
         systemSettings(ctx).forEach { (k, v) -> out["setting.$k"] = v }
         return out
     }
@@ -234,9 +263,9 @@ object AudioForensics {
     /** A volume broadcast for a stream that only follows another one's volume ([alias]); the alias's own line says it. */
     internal fun mirroredVolume(stream: Int, alias: Int) = stream >= 0 && alias >= 0 && stream != alias
 
-    private fun diff(reason: String) {
+    private fun diff(reason: String, allProps: Boolean = false) {
         val ctx = app ?: return
-        val now = snapshot(ctx)
+        val now = snapshot(ctx, allProps)
         val changed = now.filter { (k, v) -> last[k] != v }.map { (k, v) -> "$k ${last[k] ?: "-"}→$v" } +
             last.keys.filter { it !in now }.map { "$it ${last[it]}→gone" }
         last = now
@@ -282,7 +311,7 @@ object AudioForensics {
                         intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1),
                         intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE_ALIAS", -1))) return
                 AppLog.i("$P broadcast ${intent.action?.substringAfterLast('.')} ${maskNumbers(detail)}")
-                if (intent.action != VOLUME_CHANGED) diff("after ${intent.action?.substringAfterLast('.')}")
+                if (intent.action != VOLUME_CHANGED && running) diff("after ${intent.action?.substringAfterLast('.')}", allProps = true)
             }
         }
         val filter = IntentFilter().apply {
@@ -297,9 +326,11 @@ object AudioForensics {
                 "android.intent.action.PHONE_STATE",
             ).forEach(::addAction)
         }
+        // On this object's own thread, like every other snapshot: a snapshot reads the whole settings table
+        // (too slow for ":aa"'s main thread, which draws the projection), and `last` has no lock.
         runCatching {
-            if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(r, filter, Context.RECEIVER_EXPORTED)
-            else ctx.registerReceiver(r, filter)
+            if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(r, filter, null, handler, Context.RECEIVER_EXPORTED)
+            else ctx.registerReceiver(r, filter, null, handler)
             receiver = r
         }.onFailure { AppLog.w("$P broadcasts not watched: ${it.message}") }
         if (Build.VERSION.SDK_INT >= 26) runCatching {

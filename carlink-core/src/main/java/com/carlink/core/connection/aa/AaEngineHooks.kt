@@ -88,7 +88,7 @@ object AaEngineHooks {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
             if (key != AudioForensics.ENABLED_KEY) return@OnSharedPreferenceChangeListener
             // Switched off in Diagnostics: stop now. Switched on during a session: record from now.
-            if (!p.getBoolean(key, false)) AudioForensics.stop() else if (sessionLive) AudioForensics.startIfAsked(app, p)
+            if (!p.getBoolean(key, false)) AudioForensics.switchedOff(p) else if (sessionLive) AudioForensics.startIfAsked(app, p)
         }
         audioLogListener = listener // SharedPreferences keeps listeners weakly
         prefs.registerOnSharedPreferenceChangeListener(listener)
