@@ -44,7 +44,7 @@ object AudioForensics {
     /** In DiAuto's preferences (`:aa`): true = record Android Auto sessions until [UNTIL_KEY]. */
     const val ENABLED_KEY = "carlink-audio-log"
     /** Wall-clock time the recording ends by itself; set at the first session after the ask. */
-    private const val UNTIL_KEY = "carlink-audio-log-until"
+    const val UNTIL_KEY = "carlink-audio-log-until"
     /** Long enough for a test drive with restarts in it (a one-session ask died with the app on a stereo that restarted). */
     const val LASTS_MILLIS = 60 * 60 * 1000L
 
@@ -72,6 +72,13 @@ object AudioForensics {
         start(ctx, endsInMillis = until - now)
         return true
     }
+
+    /**
+     * Whether the ask still holds, for Diagnostics: on, and its hour not over (an hour that ended between
+     * sessions leaves [ENABLED_KEY] on until the next session's start clears it).
+     */
+    fun recording(enabled: Boolean, until: Long, now: Long = System.currentTimeMillis()) =
+        enabled && (until == 0L || now <= until)
 
     /**
      * The driver switched the ask off: stop now, and forget the hour's end, so that a later ask gets a
@@ -305,7 +312,8 @@ object AudioForensics {
             override fun onReceive(context: Context, intent: Intent) {
                 val e = intent.extras
                 @Suppress("DEPRECATION")
-                val detail = e?.keySet()?.sorted()?.joinToString(" ") { "${it.substringAfterLast('.')}=${e.get(it)}" }.orEmpty()
+                val detail = e?.keySet()?.sorted()?.filterNot(::carriesNumber)
+                    ?.joinToString(" ") { "${it.substringAfterLast('.')}=${e.get(it)}" }.orEmpty()
                 // One knob step arrives once per stream sharing the volume (nine lines on the MT8163 stereo).
                 if (intent.action == VOLUME_CHANGED && mirroredVolume(
                         intent.getIntExtra("android.media.EXTRA_VOLUME_STREAM_TYPE", -1),
@@ -354,6 +362,12 @@ object AudioForensics {
     }
 
     private const val VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+
+    /**
+     * A broadcast extra that can carry a phone number (PHONE_STATE's `incoming_number` on Android 7 to 9 with
+     * the phone permission, which DiAuto has; a hands-free call's number): never in the log.
+     */
+    internal fun carriesNumber(key: String) = key.contains("number", ignoreCase = true)
 
     /** A hands-free call's text carries the phone number: never in the log. */
     internal fun maskNumbers(text: String): String = text.replace(Regex("mNumber: [^,}]*"), "mNumber: [masked]")

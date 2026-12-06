@@ -186,7 +186,8 @@ fun DiagnosticsScreen(vm: CarLinkViewModel, onBack: () -> Unit, openSettings: (S
     var recordSound by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(resumes) {
         recordSound = withContext(Dispatchers.IO) {
-            AndroidAutoSettings.read(context, listOf(AudioForensics.ENABLED_KEY)).getBoolean(AudioForensics.ENABLED_KEY, false)
+            val b = AndroidAutoSettings.read(context, listOf(AudioForensics.ENABLED_KEY, AudioForensics.UNTIL_KEY))
+            AudioForensics.recording(b.getBoolean(AudioForensics.ENABLED_KEY, false), b.getLong(AudioForensics.UNTIL_KEY, 0L))
         }
     }
 
@@ -250,7 +251,11 @@ fun DiagnosticsScreen(vm: CarLinkViewModel, onBack: () -> Unit, openSettings: (S
                 val ask = !recordSound
                 recordSound = ask
                 scope.launch(Dispatchers.IO) {
-                    AndroidAutoSettings.write(context, android.os.Bundle().apply { putBoolean(AudioForensics.ENABLED_KEY, ask) })
+                    // A new ask, or a stop, forgets the last hour's end (null removes it): a new ask gets a whole hour.
+                    AndroidAutoSettings.write(context, android.os.Bundle().apply {
+                        putBoolean(AudioForensics.ENABLED_KEY, ask)
+                        putString(AudioForensics.UNTIL_KEY, null)
+                    })
                 }
             }
             override fun reportProblem() = reportProblem()

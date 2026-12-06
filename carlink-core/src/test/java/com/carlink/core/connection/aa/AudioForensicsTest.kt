@@ -63,6 +63,20 @@ class AudioForensicsTest {
         AudioForensics.stop()
     }
 
+    @Test fun phoneNumbersNeverReachTheLog() {
+        assertTrue(AudioForensics.carriesNumber("incoming_number"))
+        assertTrue(AudioForensics.carriesNumber("android.bluetooth.headsetclient.extra.NUMBER"))
+        assertFalse(AudioForensics.carriesNumber("state"))
+    }
+
+    @Test fun diagnosticsShowsAnHourThatEndedBetweenSessionsAsOff() {
+        val t0 = 1_000_000_000_000L
+        assertTrue("asked, no session yet", AudioForensics.recording(true, 0L, t0))
+        assertTrue(AudioForensics.recording(true, t0 + 1, t0))
+        assertFalse("the hour is over", AudioForensics.recording(true, t0 - 1, t0))
+        assertFalse(AudioForensics.recording(false, 0L, t0))
+    }
+
     /** A whole session's calls never throw: read-only, every system read guarded. */
     @Test fun aSessionRunsWithoutThrowing() {
         AudioForensics.start(RuntimeEnvironment.getApplication())
