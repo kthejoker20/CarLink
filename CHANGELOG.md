@@ -5,6 +5,13 @@ CarLink's releases, newest first. Versions follow `major.minor.patch`; each one 
 is what the in-app update popup shows.
 
 ## [Unreleased]
+- When CarLink restarts in the background while Android Auto keeps showing the picture (small stereos run out of memory), a phone's Bluetooth or opening CarLink no longer cuts that picture to start again.
+- CarPlay over the car hotspot no longer asks you to type the hotspot's name and password when CarLink can read them from the stereo; it uses them, as Android Auto already did.
+- A CarPlay session that was slow to close can no longer come back by itself after you press Disconnect.
+- After you disconnect wireless Android Auto, plugging in a phone or connecting CarPlay no longer waits up to 20 seconds for Android Auto to let go of Wi-Fi it had already released.
+- On stereos that stay in call mode after a hands-free call (MT8163), directions stay audible when Android Auto reconnects after a short wireless drop; before, they went silent until the next call.
+- "Turning on the car hotspot…" is no longer cancelled when Bluetooth or Wi-Fi changes at the same moment, which left "the car hotspot is off" on Home.
+- Removing a USB stick or dashcam no longer clears the "Switch to…?" offer for a phone that arrived over Bluetooth.
 - When the stereo switches its Bluetooth off under a wireless session (ignition off, standby), CarLink no longer leaves "Bluetooth is off" as a failure or a blocked start on the screen: the session just ends, and it starts again by itself when Bluetooth is back.
 - Android Auto's screen now has its own task, like CarPlay's: opening CarLink from the stereo's launcher icon or the car tile no longer closes the picture, so going back to it does not rebuild the screen and restart the video decoder.
 - Diagnostics › Share log now ends with CarLink's own lines from Android's system log, from both of its processes, with names, addresses and identifiers hidden. A crash or a freeze that stopped CarLink before it could write to its own logs now leaves its trace in the log you share. Android lets an app read only its own lines, so the stereo's own messages are not in it.
