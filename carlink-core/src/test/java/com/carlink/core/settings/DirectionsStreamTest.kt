@@ -36,6 +36,19 @@ class DirectionsStreamTest {
         assertEquals("-1", choice.read(access))
     }
 
+    @Test fun onAJoyingStereoTheSessionsStreamIsNotTheDriversChoice() {
+        // Each session writes the stereo's own stream there (here ZLink's 7, which the list does not have):
+        // read as a choice, it went into a backup, and the backup was refused whole.
+        val app = RuntimeEnvironment.getApplication()
+        org.robolectric.Shadows.shadowOf(app.packageManager)
+            .installPackage(android.content.pm.PackageInfo().apply { packageName = "com.car.service" })
+        access.putAa("car-volume-groups", true)
+        access.putAa("car-navi-stream", 7)
+        assertEquals("-1", choice.read(access))
+        choice.write(access, "5")
+        assertEquals("the session's stream is left alone", 7, access.aaInt("car-navi-stream", -1))
+    }
+
     @Test fun separateAudioStreamsIsOnByDefault() {
         val separate = AdvancedSettings.all.first { it.id == "aa_separate" }.control as Control.Toggle
         assertTrue(separate.read(access))

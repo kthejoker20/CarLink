@@ -96,14 +96,17 @@ private fun aaIntChoice(key: String, default: Int, options: List<SettingOption>)
  * DiAuto's own routing, where "Separate audio streams" puts directions on the call stream. On an Alps
  * MT8163 stereo the Bluetooth phone module owns that stream, and after a call directions stayed silent
  * until a reboot; ZLink, that stereo's own app, plays speech on Notification (its `cnf_hengchen-8163-9`).
- * On a Joying stereo each session writes its own streams (AaSessionSettings), so this choice does not hold there.
+ * On a Joying stereo each session writes the stereo's own streams to the same keys (AaSessionSettings), so
+ * there the row reads Automatic and keeps nothing: the stereo's stream is not the driver's choice, and a
+ * backup must not carry it to another stereo (or hold a ZLink stream this list does not have).
  */
 internal val directionsStreams = options(-1 to "Automatic", 5 to "Notification", 4 to "Alarm", 2 to "Ring",
     1 to "System", 10 to "Accessibility", 0 to "Navigation label", 3 to "Media")
 
 private fun directionsStreamChoice() = Control.Choice(directionsStreams,
-    { if (it.aaBool("car-volume-groups", false)) it.aaInt("car-navi-stream", -1).toString() else "-1" },
+    { if (!stereoSetsStreams(it) && it.aaBool("car-volume-groups", false)) it.aaInt("car-navi-stream", -1).toString() else "-1" },
     { access, value ->
+        if (stereoSetsStreams(access)) return@Choice
         val stream = value.toInt()
         access.putAa("car-volume-groups", stream != -1)
         if (stream != -1) {
@@ -111,6 +114,9 @@ private fun directionsStreamChoice() = Control.Choice(directionsStreams,
             access.putAa("car-voice-stream", -1) // the Assistant shares the directions' stream
         }
     })
+
+/** The condition AaSessionSettings writes the stereo's streams on (QzdHeadUnit.audioStreams is not empty). */
+private fun stereoSetsStreams(access: EngineAccess) = com.carlink.core.connection.QzdHeadUnit.present(access.context)
 
 /** 10 mm steps where the presets sit (#83: the sweet spot was between Large's 150 and Medium's 180 mm), wider above. */
 private val widthOptions = ((120..200 step 10) + listOf(220, 250, 300, 350, 400)).map {
