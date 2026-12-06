@@ -936,6 +936,9 @@ class SessionManager(
             note("${request.engine} blocked on ${where(path, request.selfMode)}: $problems")
             if (running == null) environment.onEngaged(null) // a path switch that ended here left the engine engaged
             _state.value = SessionState.Blocked(request, problems)
+            // A path switch or retry that ends blocked: Android Auto's screen (its own task) closed onto the radio,
+            // so bring Home and its problem forward. A first start was asked for from Home or by a phone.
+            if (request.engine == Engine.ANDROID_AUTO && phase != SessionState.Phase.Starting) environment.returnHome()
             // The hotspot was the only thing missing: switch it on and start again (once per start).
             if (problems == listOf(Problem.CAR_HOTSPOT_OFF) && hotspotTriedFor !== request) {
                 hotspotTriedFor = request
@@ -1335,7 +1338,9 @@ class SessionManager(
         if (scheduleWirelessRecovery(a, reason, detail)) return
         // Only while Bluetooth reads off here too: the wait is for its "on", which has already come when the
         // engine's report arrived late or was about another radio, and then nothing would start the session again.
-        if (reason == FailureReason.BLUETOOTH_OFF && endsQuietlyWithoutBluetooth(a.request) &&
+        // Either Bluetooth reason: a handshake that went silent, or wireless CarPlay's Bluetooth step, fails
+        // as plain BLUETOOTH when the stereo switched Bluetooth off under it.
+        if ((reason == FailureReason.BLUETOOTH_OFF || reason == FailureReason.BLUETOOTH) && endsQuietlyWithoutBluetooth(a.request) &&
             Problem.BLUETOOTH_OFF in environment.preflight(a.request, null)) return endForBluetoothOff(a.request)
         note("${a.plan.engine} failed: $reason${detail?.let { " ($it)" } ?: ""}")
         // The engine's stop re-enumerates a USB phone; that attach must not restart the failed

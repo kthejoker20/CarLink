@@ -395,6 +395,44 @@ class SessionManagerTest {
         assertTrue("the exit menu's Stop", "home" in log)
     }
 
+    @Test fun aPlainBluetoothFailureWhileBluetoothIsOffEndsQuietlyToo() {
+        // A restart after a short wake loses Bluetooth again before connecting: the handshake goes silent (BLUETOOTH).
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        problems = { _, _ -> listOf(Problem.BLUETOOTH_OFF) }
+        androidAuto.emit(AdapterEvent.Failed(FailureReason.BLUETOOTH, "handshake silent")); idle()
+        assertEquals(SessionState.Idle, m.state.value)
+        problems = { _, _ -> emptyList() }
+        m.onSettingsChanged(); idle()
+        assertEquals(2, starts.size)
+    }
+
+    @Test fun aPlainBluetoothFailureWithBluetoothOnStillShows() {
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        androidAuto.emit(AdapterEvent.Failed(FailureReason.BLUETOOTH, "handshake silent")); idle()
+        assertTrue(m.state.value is SessionState.Failed)
+    }
+
+    @Test fun anAndroidAutoPathSwitchThatEndsBlockedOpensHome() {
+        // Its screen closes onto the radio; the blocked problem has to be seen.
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        log.clear()
+        problems = { _, path -> if (path == WirelessPath.CAR_HOTSPOT) listOf(Problem.CAR_HOTSPOT_OFF) else emptyList() }
+        androidAuto.emit(AdapterEvent.Failed(FailureReason.WIFI_SETUP_FAILED, "group failed")); idle()
+        assertEquals(listOf(Problem.CAR_HOTSPOT_OFF), (m.state.value as SessionState.Blocked).problems)
+        assertTrue("home" in log)
+    }
+
+    @Test fun aFirstStartThatIsBlockedDoesNotPullHomeForward() {
+        problems = { _, _ -> listOf(Problem.LOCATION_OFF) }
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        assertTrue(m.state.value is SessionState.Blocked)
+        assertFalse("home" in log)
+    }
+
     @Test fun anAndroidAutoFailureOpensHomeWhereItsTryAgainIs() {
         val m = manager()
         m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
