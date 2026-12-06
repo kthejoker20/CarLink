@@ -40,6 +40,7 @@ object AaEngineHooks {
         if (installed) return
         installed = true
         val app = context.applicationContext
+        HostIntegration.separateAudioStreamsDefault = com.carlink.core.detect.SeparateStreamsDefault.of(app)
         com.carlink.core.settings.WheelMediaLearning.installAndroidAuto(app)
         HostIntegration.stickyService = false
         HostIntegration.restartOnTaskRemoved = false

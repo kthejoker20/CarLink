@@ -29,6 +29,9 @@ object HostIntegration {
     @JvmStatic
     var mediaSessionTag: String = "HeadunitRevived"
 
+    /** CarLink: the default of "Separate audio streams" where none is saved (on for car stereos, off on handsets with an earpiece). */
+    @Volatile var separateAudioStreamsDefault: Boolean = true // CarLink
+
     /** CarLink's short-lived wheel learning window. True consumes the media event. */
     @Volatile var onLearnMediaButton: ((android.view.KeyEvent) -> Boolean)? = null // CarLink
 

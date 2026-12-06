@@ -74,9 +74,10 @@ object CallModeGuard {
     /** Directions play on the call stream: "Separate audio streams" without car volume groups. */
     private fun directionsOnCallStream(ctx: Context): Boolean {
         val p = ctx.getSharedPreferences(com.andrerinas.openheadunit.utils.Settings.PREFS_NAME, Context.MODE_PRIVATE)
-        // Default true, as this fork's engine reads it (utils/Settings.separateAudioStreams): with upstream's false
-        // the guard stayed off on a stereo where the driver never touched the switch, though directions were on the call stream.
-        return p.getBoolean("separate-audio-streams", true) && !p.getBoolean("car-volume-groups", false)
+        // The engine's own default (utils/Settings.separateAudioStreams, CarLink's SeparateStreamsDefault): with upstream's
+        // false the guard stayed off on a stereo where the driver never touched the switch, though directions were on the call stream.
+        return p.getBoolean("separate-audio-streams", com.andrerinas.openheadunit.HostIntegration.separateAudioStreamsDefault) &&
+            !p.getBoolean("car-volume-groups", false)
     }
 
     // start/stop/takeOver/release/check run on Main, trackStream on the transport thread: one lock (this object).
