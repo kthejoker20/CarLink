@@ -300,6 +300,8 @@ class SessionManager(
     /** When the current projection's first picture came; a minute of it starts a fresh recovery budget. */
     private var connectedSince: Long? = null
     private var wirelessRecovery: Runnable? = null
+    /** The wireless request [endForBluetoothOff] ended; it starts again when Bluetooth is back on. */
+    private var bluetoothOffRequest: SessionRequest? = null
     /** When the last session failed for good ([QUIET_AFTER_FAILURE_MILLIS]). */
     private var lastFailedAt = Long.MIN_VALUE / 2
 
@@ -731,6 +733,14 @@ class SessionManager(
     fun forgetPhone(phoneAddress: String) = profiles.forget(phoneAddress)
 
     fun onSettingsChanged() {
+        val waiting = bluetoothOffRequest
+        if (waiting != null && _state.value is SessionState.Idle) {
+            if (Problem.BLUETOOTH_OFF in environment.preflight(waiting, null)) return // another radio came on; still waiting
+            bluetoothOffRequest = null
+            if (environment.autoConnectPaused || usbHolds(waiting.engine)) return
+            note("Bluetooth is back; starting the ${waiting.engine} session it ended")
+            return start(waiting)
+        }
         if (_state.value !is SessionState.Blocked) return
         note("settings changed; checking the blocked request again")
         retry(byDriver = false)
@@ -793,6 +803,7 @@ class SessionManager(
     }
 
     private fun stopSession(driver: Boolean) {
+        bluetoothOffRequest = null
         wirelessRecovery?.let(main::removeCallbacks)
         wirelessRecovery = null
         connectedSince = null
@@ -915,6 +926,11 @@ class SessionManager(
                 if (sessionToken == token) begin(request, paths, index, sessionToken, phase, notice, warm)
             }, REJOIN_RECHECK_MILLIS)
             return
+        }
+        // An automatic retry that finds this screen's Bluetooth off (the stereo is going to sleep) ends
+        // quietly; a start the driver or a phone asked for still shows what is missing.
+        if (Problem.BLUETOOTH_OFF in problems && phase is SessionState.Phase.Retrying && endsQuietlyWithoutBluetooth(request)) {
+            return endForBluetoothOff(request)
         }
         if (problems.isNotEmpty()) {
             note("${request.engine} blocked on ${where(path, request.selfMode)}: $problems")
@@ -1292,9 +1308,26 @@ class SessionManager(
         begin(a.request, a.paths, index, token, phase, notice)
     }
 
+    private fun endsQuietlyWithoutBluetooth(request: SessionRequest) =
+        request.transport == Transport.WIRELESS && !request.selfMode
+
+    /**
+     * This screen's Bluetooth went off under a wireless session: a stereo does that when the ignition
+     * goes off, and it is not a failure the driver can act on. Go idle (Home says "Bluetooth is off"
+     * for as long as it is) and start [request] again when Bluetooth is back ([onSettingsChanged]).
+     * MT8163 stereo 2026-12-05: every ignition-off left "failed: Bluetooth is off" on the screen, and a
+     * 7 s wake left a blocked start, both still there at the next wake until the driver closed them.
+     */
+    private fun endForBluetoothOff(request: SessionRequest) {
+        note("${request.engine} ended: this screen's Bluetooth went off; starting again when it is back")
+        stop()
+        bluetoothOffRequest = request
+    }
+
     private fun failSession(a: Attempt, reason: FailureReason, detail: String?) {
         recordProjectionLoss()
         if (scheduleWirelessRecovery(a, reason, detail)) return
+        if (reason == FailureReason.BLUETOOTH_OFF && endsQuietlyWithoutBluetooth(a.request)) return endForBluetoothOff(a.request)
         note("${a.plan.engine} failed: $reason${detail?.let { " ($it)" } ?: ""}")
         // The engine's stop re-enumerates a USB phone; that attach must not restart the failed
         // session over and over while the failure ("unplug and plug in again") is on screen.

@@ -1505,6 +1505,37 @@ class SessionManagerTest {
         assertEquals("the pause holds", 1, starts.size)
     }
 
+    @Test fun theStereoSwitchingBluetoothOffEndsTheSessionQuietlyAndItStartsAgainWhenBluetoothIsBack() {
+        // MT8163 stereo 2026-12-05: every ignition-off left "failed: Bluetooth is off" on the screen.
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        androidAuto.emit(AdapterEvent.Connected); idle()
+        androidAuto.emit(AdapterEvent.Failed(FailureReason.BLUETOOTH_OFF, "Bluetooth is off")); idle()
+        assertEquals(SessionState.Idle, m.state.value)
+        assertTrue(notes.any { "this screen's Bluetooth went off" in it })
+        assertEquals(1, starts.size)
+        problems = { _, _ -> listOf(Problem.BLUETOOTH_OFF) }
+        m.onSettingsChanged(); idle() // Wi-Fi came on first
+        assertEquals("Bluetooth is still off", 1, starts.size)
+        problems = { _, _ -> emptyList() }
+        m.onSettingsChanged(); idle()
+        assertEquals(2, starts.size)
+        assertTrue(m.state.value is SessionState.Active)
+        m.onSettingsChanged(); idle()
+        assertEquals("only once", 2, starts.size)
+    }
+
+    @Test fun aSessionEndedByBluetoothOffStaysEndedAfterTheDriverDisconnects() {
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        androidAuto.emit(AdapterEvent.Connected); idle()
+        androidAuto.emit(AdapterEvent.Failed(FailureReason.BLUETOOTH_OFF, "Bluetooth is off")); idle()
+        m.disconnect(); idle()
+        m.onSettingsChanged(); idle()
+        assertEquals(1, starts.size)
+        assertEquals(SessionState.Idle, m.state.value)
+    }
+
     @Test fun bluetoothTurnedOffMidSessionBlocksThenTurningItOnStartsAgain() {
         val m = manager()
         m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
@@ -1512,7 +1543,7 @@ class SessionManagerTest {
         problems = { _, _ -> listOf(Problem.BLUETOOTH_OFF) }
         androidAuto.emit(AdapterEvent.Failed(FailureReason.BLUETOOTH)); idle()
         advance(11_000)
-        assertEquals(listOf(Problem.BLUETOOTH_OFF), (m.state.value as SessionState.Blocked).problems)
+        assertEquals("the recovery found Bluetooth off: no blocked screen", SessionState.Idle, m.state.value)
         problems = { _, _ -> emptyList() }
         m.onSettingsChanged(); idle()
         assertTrue(m.state.value is SessionState.Active)
