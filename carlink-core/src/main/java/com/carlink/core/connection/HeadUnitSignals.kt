@@ -58,7 +58,7 @@ internal object HeadUnitSignals {
             if (coagent) followLights(app, CoagentUnit.LIGHTS_KEY) else if (ScreenIll.present(app)) followLights(app, ScreenIll.KEY)
             // HCN: screen_brightness changes on every step of a slider drag, so ask only HcnBrightness
             // (install already ruled out the units above it in [lightsNight]).
-            else if (HcnBrightness.eligible(app)) followLights(app, HcnBrightness.KEY) { HcnBrightness.lightsNight(it) }
+            else if (HcnBrightness.hcnUnit(app)) followHcn(app)
             return
         }
         followLights(app, CAR_MODE)
@@ -97,6 +97,31 @@ internal object HeadUnitSignals {
 
     private const val FYT_ACC_ON = "com.fyt.boot.ACCON"
     private const val JOYING_ACC_ON = "com.zjinnova.zlink.action.POWER_ON"
+
+    /**
+     * HCN units: the lights once the day and night levels differ. Fork-only: equal levels are moved
+     * one step apart ([HcnBrightness.separateEqualLevels]), now and whenever either level changes,
+     * and the lights are followed from the moment they differ.
+     */
+    private fun followHcn(app: Context) {
+        var following = false
+        fun check() {
+            HcnBrightness.separateEqualLevels(app)
+            if (!following && HcnBrightness.eligible(app)) {
+                following = true
+                followLights(app, HcnBrightness.KEY) { HcnBrightness.lightsNight(it) }
+            }
+        }
+        check()
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) = check()
+        }
+        runCatching {
+            for (key in listOf(HcnBrightness.DAY_KEY, HcnBrightness.NIGHT_KEY)) {
+                app.contentResolver.registerContentObserver(Settings.System.getUriFor(key), false, observer)
+            }
+        }
+    }
 
     private fun followLights(app: Context, key: String, lights: (Context) -> Boolean? = ::lightsNight) {
         fun read() {

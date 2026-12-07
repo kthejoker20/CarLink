@@ -25,6 +25,7 @@ class HcnBrightnessTest {
     @Before fun start() = HcnBrightness.resetForTest()
 
     @After fun reset() {
+        HcnBrightness.canWrite = { android.provider.Settings.System.canWrite(it) }
         HostIntegration.carSignalKey = "car_mode"
         HostIntegration.carSignalNight = null
         HcnBrightness.resetForTest()
@@ -90,6 +91,50 @@ class HcnBrightnessTest {
         assertEquals(HcnBrightness.KEY, HostIntegration.carSignalKey)
         brightness(10)
         assertEquals("Android Auto asks the same reading", true, HostIntegration.carSignalNight!!(app))
+    }
+
+    @Test fun aStepFromTheCurrentLevel() {
+        assertEquals(9, HcnBrightness.nudgeFrom(10))
+        assertEquals("at the bottom it goes up", 2, HcnBrightness.nudgeFrom(1))
+        assertEquals(1, HcnBrightness.nudgeFrom(0))
+    }
+
+    @Test fun equalLevelsAreMovedOneStepApart() {
+        hcnFirmware()
+        HcnBrightness.canWrite = { true }
+        levels(day = 10, night = 10, now = 10)
+        assertEquals(10, HcnBrightness.equalLevel(app))
+        assertTrue(HcnBrightness.separateEqualLevels(app))
+        assertEquals("the screen one step down; the stereo saves it as the current mode's level",
+            9, Settings.System.getInt(app.contentResolver, HcnBrightness.KEY))
+    }
+
+    @Test fun differentLevelsAreLeftAlone() {
+        hcnFirmware()
+        HcnBrightness.canWrite = { true }
+        levels(day = 10, night = 8, now = 10)
+        assertNull(HcnBrightness.equalLevel(app))
+        assertFalse(HcnBrightness.separateEqualLevels(app))
+        assertEquals(10, Settings.System.getInt(app.contentResolver, HcnBrightness.KEY))
+    }
+
+    @Test fun equalLevelsOnAnotherStereoAreLeftAlone() {
+        HcnBrightness.canWrite = { true }
+        levels(day = 10, night = 10, now = 10)
+        assertNull("no HCN firmware", HcnBrightness.equalLevel(app))
+        assertFalse(HcnBrightness.separateEqualLevels(app))
+    }
+
+    @Test fun withoutPermissionNothingIsWrittenAndThePermissionScreenOpensOnce() {
+        hcnFirmware()
+        HcnBrightness.canWrite = { false }
+        levels(day = 10, night = 10, now = 10)
+        assertFalse(HcnBrightness.separateEqualLevels(app))
+        assertEquals(10, Settings.System.getInt(app.contentResolver, HcnBrightness.KEY))
+        val shadowApp = shadowOf(app)
+        assertEquals(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, shadowApp.nextStartedActivity?.action)
+        assertFalse(HcnBrightness.separateEqualLevels(app))
+        assertNull("asked once only", shadowApp.nextStartedActivity)
     }
 
     @Test fun theSliderDraggedToTheNightLevelDoesNotMarkTheUnit() {

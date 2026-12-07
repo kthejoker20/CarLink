@@ -1,8 +1,11 @@
 package com.carlink.core.connection
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import com.andrerinas.openheadunit.HostIntegration
+import com.carlink.core.diagnostics.EventLog
 import com.carlink.core.settings.CoagentUnit
 
 /**
@@ -49,6 +52,59 @@ internal object HcnBrightness {
         val night = int(context, NIGHT_KEY) ?: return false
         // With no FYT/Joying or Coagent firmware, ScreenIll.present is just "its key exists".
         return day != night && firmwareFits(context) && !ScreenIll.keyExists(context)
+    }
+
+    /**
+     * An HCN unit with both level keys, whatever their values, and no firmware-specific or
+     * SETTING_SCREEN_ILL signal: the units [eligible] is about, before it looks at the values.
+     */
+    fun hcnUnit(context: Context): Boolean =
+        int(context, DAY_KEY) != null && int(context, NIGHT_KEY) != null && firmwareFits(context) && !ScreenIll.keyExists(context)
+
+    // Fork-only (personal build): equal day and night levels.
+    private const val ASKED_WRITE = "asked_write_settings"
+
+    /** The level both keys hold when they are equal on an HCN unit, else null. */
+    fun equalLevel(context: Context): Int? {
+        val day = int(context, DAY_KEY) ?: return null
+        return if (day == int(context, NIGHT_KEY) && hcnUnit(context)) day else null
+    }
+
+    /** "Modify system settings" is allowed. Swapped in tests (Robolectric has no shadow for it). */
+    @Volatile internal var canWrite: (Context) -> Boolean = { Settings.System.canWrite(it) }
+
+    /** One step from [current]: down, or up when already at the bottom. */
+    fun nudgeFrom(current: Int): Int = if (current > 1) current - 1 else current + 1
+
+    /**
+     * When the day and night levels are equal (the stereo's slider at its floor for both, 2026-12-07)
+     * the headlights move nothing and no app can see them. Moving `screen_brightness` by one step does
+     * what the slider does: the firmware saves it as the level of whichever mode is on (probe log
+     * 2026-12-07: 10 -> 9 saved night 9 at once, then the lights switched 10 <-> 8). With the lights
+     * off it saves the day level instead; either way the two differ by one step, which is all
+     * [nightFrom] needs. Needs "Modify system settings": without it, asks once, then only logs.
+     */
+    fun separateEqualLevels(context: Context): Boolean {
+        val level = equalLevel(context) ?: return false
+        val app = context.applicationContext
+        if (!canWrite(app)) {
+            EventLog.add("CarLink", "stereo: day and night levels are equal ($level), so the headlights can't be seen; " +
+                "allow Modify system settings for CarLink to fix it")
+            if (!prefs(app).getBoolean(ASKED_WRITE, false)) {
+                prefs(app).edit().putBoolean(ASKED_WRITE, true).apply()
+                runCatching {
+                    app.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${app.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            return false
+        }
+        val from = int(app, KEY) ?: level
+        val to = nudgeFrom(from)
+        val ok = runCatching { Settings.System.putInt(app.contentResolver, KEY, to) }.getOrDefault(false)
+        EventLog.add("CarLink", "stereo: day and night levels were equal ($level): screen brightness $from -> $to" +
+            if (ok) "" else " failed")
+        return ok
     }
 
     /** The last screen level [lightsNight] read in this process, while the unit is not yet trusted. */
