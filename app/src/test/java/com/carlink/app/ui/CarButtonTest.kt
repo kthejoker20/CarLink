@@ -11,17 +11,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** The car tile in CarPlay / Android Auto opens Settings, and Back from there returns to the picture. */
+/** The car tile in CarPlay / Android Auto opens Settings (Back from there goes to Home, #130). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = Application::class)
 class CarButtonTest {
-    @Test fun backFromCarSettingsReturnsToTheLiveProjectionOnly() {
-        assertTrue(backReturnsToProjection(Route.SETTINGS, fromCar = true, live = true))
-        assertFalse("the session ended meanwhile", backReturnsToProjection(Route.SETTINGS, fromCar = true, live = false))
-        assertFalse("Settings opened from Home", backReturnsToProjection(Route.SETTINGS, fromCar = false, live = true))
-        assertFalse("deeper screen (About)", backReturnsToProjection(Route.ABOUT, fromCar = true, live = true))
-    }
-
     @Test fun theStereoLauncherIconReturnsToTheLiveProjection() {
         val launcher = setOf(Intent.CATEGORY_LAUNCHER)
         assertTrue(launcherReturnsToProjection(Intent.ACTION_MAIN, launcher, hasPage = false, live = true))
