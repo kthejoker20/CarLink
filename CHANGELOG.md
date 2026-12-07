@@ -5,7 +5,7 @@ CarLink's releases, newest first. Versions follow `major.minor.patch`; each one 
 is what the in-app update popup shows.
 
 ## [Unreleased]
-- On HCN stereos (MT8163) Day and night on Automatic now follows the headlights, read from the stereo's switch between its day and night screen brightness, for CarPlay and Android Auto; it starts after the first time the lights come on, and other stereos are not affected.
+- On HCN stereos (MT8163) Day and night on Automatic now follows the headlights, read from the stereo's switch between its day and night screen brightness, for CarPlay and Android Auto; it starts after the first time CarLink sees the lights come on, and other stereos are not affected (#142).
 - When the stereo shuts down during Android Auto, CarLink no longer reports a dropped connection or shows "Reconnecting" while the screen goes dark: the session just ends.
 - Turning on "Switch the car hotspot on" from the "the car hotspot is off" card now switches it on and starts at once, without another tap on Try again.
 - When CarLink restarts in the background while Android Auto keeps showing the picture (small stereos run out of memory), a phone's Bluetooth or opening CarLink no longer cuts that picture to start again.
