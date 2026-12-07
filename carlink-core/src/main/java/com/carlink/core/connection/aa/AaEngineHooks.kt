@@ -79,6 +79,7 @@ object AaEngineHooks {
         HostIntegration.onEngineEvent = { _, kind, detail ->
             if (kind == HostIntegration.EngineEvent.FIRST_VIDEO_FRAME) {
                 resume.scheduleAfterFirstPicture(prefs.getBoolean(AaSessionSettings.RESUME_MUSIC_KEY, false), { pressPlay(app) }, TAG)
+                AaDirectionsVolume.applyIfHcn(app) // fork: the driver's directions level on the HCN stereo
             }
             AaEngineMonitor.shared.onEngineEvent(kind.name)
             sendEvent(app, kind.name, detail)
