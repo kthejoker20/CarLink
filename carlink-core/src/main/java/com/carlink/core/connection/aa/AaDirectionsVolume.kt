@@ -17,7 +17,7 @@ import android.util.Log
 object AaDirectionsVolume {
     private const val TAG = "CarLink-AA-DirVol"
     /** The level the driver asked for (of the stereo's 40). */
-    const val TARGET = 27
+    const val TARGET = 22
     private const val CARINFO_PACKAGE = "com.hcn.autocan"
 
     fun applyIfHcn(context: Context) {

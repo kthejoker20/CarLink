@@ -3,6 +3,7 @@ package com.carlink.core.connection
 import android.content.Context
 import android.provider.Settings
 import com.andrerinas.openheadunit.HostIntegration
+import com.andrerinas.openheadunit.utils.NightMode
 import com.carlink.core.settings.CoagentUnit
 
 /**
@@ -17,6 +18,10 @@ import com.carlink.core.settings.CoagentUnit
  * ([NIGHT_SEEN]): the firmware does that in one write when the lights come on (probe log 2026-12-06:
  * 255 to 10 with nothing between), while a drag of the brightness slider passes through the levels in
  * between. An HCN stereo whose headlight wire is not connected keeps Automatic's sunrise/sunset.
+ *
+ * Lights count as night only after sunset ([sunDown]): on the Equinox the stereo's light input is live
+ * with the switch on Automatic, even in daylight (probe log 2026-12-07: night level on Automatic, day
+ * level on Off), so in daytime the screen stays light.
  */
 internal object HcnBrightness {
     const val KEY = "screen_brightness"
@@ -74,8 +79,17 @@ internal object HcnBrightness {
         return Math.abs(current - night) < Math.abs(current - day)
     }
 
+    /**
+     * The sun is down at the place Automatic's sunrise/sunset uses (the fixed point, else the last
+     * location). Swapped in tests.
+     */
+    @Volatile internal var sunDown: (Context) -> Boolean = { context ->
+        runCatching { NightMode(com.andrerinas.openheadunit.utils.Settings(context), true).isSunriseSunsetNight }
+            .getOrDefault(true)
+    }
+
     private fun read(context: Context): Boolean? =
-        nightFrom(int(context, KEY), int(context, DAY_KEY), int(context, NIGHT_KEY))
+        nightFrom(int(context, KEY), int(context, DAY_KEY), int(context, NIGHT_KEY))?.let { it && sunDown(context) }
 
     /**
      * The lights, or null off HCN units and until the unit is trusted. A read of exactly the night level
