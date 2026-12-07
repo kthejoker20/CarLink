@@ -109,6 +109,24 @@ class HcnBrightnessTest {
             9, Settings.System.getInt(app.contentResolver, HcnBrightness.KEY))
     }
 
+    @Test fun aNudgeTheStereoDoesNotSaveIsMadeOnceThenLeftAlone() {
+        hcnFirmware()
+        HcnBrightness.canWrite = { true }
+        levels(day = 10, night = 10, now = 10)
+        assertTrue(HcnBrightness.separateEqualLevels(app))
+        assertFalse("a second start right away does not nudge again", HcnBrightness.separateEqualLevels(app))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(HcnBrightness.SETTLE_MS + 100))
+        // No firmware here saves the step, so the levels are still equal: it gives up on this pair.
+        assertFalse(HcnBrightness.separateEqualLevels(app))
+        assertEquals("one step only", 9, Settings.System.getInt(app.contentResolver, HcnBrightness.KEY))
+        // The levels change, then become equal again: tried afresh.
+        Settings.System.putInt(app.contentResolver, HcnBrightness.NIGHT_KEY, 8)
+        assertFalse(HcnBrightness.separateEqualLevels(app))
+        levels(day = 12, night = 12, now = 12)
+        assertTrue(HcnBrightness.separateEqualLevels(app))
+        assertEquals(11, Settings.System.getInt(app.contentResolver, HcnBrightness.KEY))
+    }
+
     @Test fun differentLevelsAreLeftAlone() {
         hcnFirmware()
         HcnBrightness.canWrite = { true }

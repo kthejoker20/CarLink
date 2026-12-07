@@ -3,6 +3,9 @@ package com.carlink.core.connection
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import com.andrerinas.openheadunit.HostIntegration
 import com.carlink.core.diagnostics.EventLog
@@ -73,6 +76,15 @@ internal object HcnBrightness {
     /** "Modify system settings" is allowed. Swapped in tests (Robolectric has no shadow for it). */
     @Volatile internal var canWrite: (Context) -> Boolean = { Settings.System.canWrite(it) }
 
+    /** How long the firmware gets to save a nudge before the levels are looked at again. */
+    const val SETTLE_MS = 3_000L
+
+    /** When the last nudge was made (elapsedRealtime), so a start twice in a row nudges once. */
+    @Volatile private var nudgedAt: Long? = null
+
+    /** An equal level the firmware did not save a nudge for: not tried again until the levels change. */
+    @Volatile private var gaveUpLevel: Int? = null
+
     /** One step from [current]: down, or up when already at the bottom. */
     fun nudgeFrom(current: Int): Int = if (current > 1) current - 1 else current + 1
 
@@ -85,7 +97,13 @@ internal object HcnBrightness {
      * [nightFrom] needs. Needs "Modify system settings": without it, asks once, then only logs.
      */
     fun separateEqualLevels(context: Context): Boolean {
-        val level = equalLevel(context) ?: return false
+        val level = equalLevel(context) ?: run {
+            gaveUpLevel = null // they differ (or this is no HCN unit): a later equal pair is tried afresh
+            return false
+        }
+        if (level == gaveUpLevel) return false
+        val now = SystemClock.elapsedRealtime()
+        nudgedAt?.let { if (now - it < SETTLE_MS) return false }
         val app = context.applicationContext
         if (!canWrite(app)) {
             EventLog.add("CarLink", "stereo: day and night levels are equal ($level), so the headlights can't be seen; " +
@@ -104,7 +122,18 @@ internal object HcnBrightness {
         val ok = runCatching { Settings.System.putInt(app.contentResolver, KEY, to) }.getOrDefault(false)
         EventLog.add("CarLink", "stereo: day and night levels were equal ($level): screen brightness $from -> $to" +
             if (ok) "" else " failed")
-        return ok
+        if (!ok) return false
+        nudgedAt = now
+        // A firmware that does not save it would leave them equal, and every start would dim the
+        // screen one more step: check once, then leave this pair alone.
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (equalLevel(app) == level) {
+                gaveUpLevel = level
+                EventLog.add("CarLink", "stereo: the levels are still equal ($level): the stereo didn't save the step; " +
+                    "not trying again until the levels change")
+            }
+        }, SETTLE_MS)
+        return true
     }
 
     /** The last screen level [lightsNight] read in this process, while the unit is not yet trusted. */
@@ -114,6 +143,8 @@ internal object HcnBrightness {
     internal fun resetForTest() {
         firmware = null
         lastLevel = null
+        nudgedAt = null
+        gaveUpLevel = null
     }
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
