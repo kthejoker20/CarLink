@@ -45,7 +45,7 @@ class SwitcherContentTest {
 
     @Test fun theButtonShowsTheRunningPhone() {
         assertEquals(R.drawable.carlink_ic_iphone, switcherIcon(Engine.CARPLAY).res)
-        assertEquals(R.drawable.carlink_ic_android, switcherIcon(Engine.ANDROID_AUTO).res)
+        assertEquals(R.drawable.carlink_ic_radio, switcherIcon(Engine.ANDROID_AUTO).res)
         // Before the session knows its engine: CarLink's own mark.
         assertNull(switcherIcon(null).res)
     }

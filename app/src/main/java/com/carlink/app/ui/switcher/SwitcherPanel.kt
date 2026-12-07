@@ -584,11 +584,12 @@ data class SwitcherIcon(@DrawableRes val res: Int?, val fraction: Float)
  * The one place that picks the button's glyph: the running phone's, or CarLink's mark (res null:
  * it is two layers) before the session knows its engine. Apple's and Google's logos are not
  * allowed in other apps: CarPlay gets an iPhone outline drawn for CarLink, Android Auto the
- * Android robot (Material Symbols, free to use).
+ * Android robot (Material Symbols, free to use). Fork: Android Auto shows a radio instead of the robot
+ * (the driver asked for it on the MT8163 stereo).
  */
 fun switcherIcon(engine: Engine?): SwitcherIcon = when (engine) {
     Engine.CARPLAY -> SwitcherIcon(R.drawable.carlink_ic_iphone, 0.56f)
-    Engine.ANDROID_AUTO -> SwitcherIcon(R.drawable.carlink_ic_android, 0.52f)
+    Engine.ANDROID_AUTO -> SwitcherIcon(R.drawable.carlink_ic_radio, 0.5f)
     null -> SwitcherIcon(null, 0.52f)
 }
 
