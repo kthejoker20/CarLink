@@ -977,13 +977,15 @@ class CommManager(
      * something will still be running afterwards to notice; it is not fine when the interface is
      * on its way down and what matters is that the close goes out before it.
      */
-    fun disconnectForLinkLoss(timeoutMs: Long) {
+    fun disconnectForLinkLoss(timeoutMs: Long, orderly: Boolean = false) { // CarLink: orderly
         if (_connectionState.value is ConnectionState.Disconnected) return
 
         HeadUnitScreenConfig.unlockResolution()
         // Not clean and not a user exit: an unexpected end the app should try to recover from,
         // which is what the existing reconnect paths already key on.
-        _connectionState.value = ConnectionState.Disconnected(isClean = false, isUserExit = false)
+        // CarLink: except an orderly end (the head unit itself shutting down): clean, so the host
+        // does not show it as a dropped link and start reconnecting while the screen goes dark.
+        _connectionState.value = ConnectionState.Disconnected(isClean = orderly, isUserExit = false)
         val job = _scope.launch { doDisconnect(sendByeBye = true) }
         _disconnectJob = job
         runBlocking { withTimeoutOrNull(timeoutMs) { job.join() } }

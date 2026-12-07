@@ -105,4 +105,21 @@ class CommManagerDestroyTest {
             }
         }
     }
+
+    /** CarLink: the head unit shutting down ends the session cleanly, not as a dropped link. */
+    @Test fun anOrderlyTeardownIsACleanEnd() = runBlocking {
+        val manager = manager()
+        ServerSocket(0, 1, loopback).use { server ->
+            val (car, phone) = server.dial()
+            phone.use {
+                manager.connect(car)
+                manager.disconnectForLinkLoss(5_000, orderly = true)
+                assertTrue("the teardown closes the socket", car.isClosed)
+                assertEquals(
+                    CommManager.ConnectionState.Disconnected(isClean = true, isUserExit = false),
+                    manager.connectionState.value
+                )
+            }
+        }
+    }
 }

@@ -2663,7 +2663,8 @@ class AapService : Service(), UsbReceiver.Listener {
         )
         Thread {
             try {
-                commManager.disconnectForLinkLoss(LINK_LOSS_TEARDOWN_BUDGET_MS)
+                commManager.disconnectForLinkLoss(LINK_LOSS_TEARDOWN_BUDGET_MS,
+                    orderly = trigger == LinkLossTrigger.DEVICE_SHUTDOWN) // CarLink
                 AppLog.i(
                     "AapService: link-loss teardown finished in " +
                         "${SystemClock.elapsedRealtime() - startedAt}ms"
