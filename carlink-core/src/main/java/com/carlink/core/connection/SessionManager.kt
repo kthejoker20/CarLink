@@ -771,6 +771,15 @@ class SessionManager(
     /** "Forget and re-pair": the phone's connection record goes, so no stale path ranking survives. */
     fun forgetPhone(phoneAddress: String) = profiles.forget(phoneAddress)
 
+    /**
+     * "Switch the car hotspot on" was just turned on: a start blocked on the hotspot being off may now
+     * switch it on, even though this start already counted its one try (made while it was not allowed).
+     */
+    fun onCarHotspotAllowed() {
+        hotspotTriedFor = null
+        onSettingsChanged()
+    }
+
     fun onSettingsChanged() {
         val waiting = bluetoothOffRequest
         if (waiting != null && _state.value is SessionState.Idle) {

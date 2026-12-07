@@ -1597,6 +1597,19 @@ class SessionManagerTest {
         assertEquals(1, starts.size)
     }
 
+    @Test fun allowingTheCarHotspotSwitchesItOnForABlockedStart() {
+        problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        assertEquals("not allowed yet: no try", 0, env.hotspotTries)
+        env.hotspotAvailable = true
+        m.onCarHotspotAllowed(); idle()
+        assertEquals(1, env.hotspotTries)
+        problems = { _, _ -> emptyList() }
+        env.hotspotDone!!(true); idle()
+        assertEquals(1, starts.size)
+    }
+
     @Test fun aSettingsChangeWhileTheHotspotIsSwitchedOnDoesNotCancelIt() {
         problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
         env.hotspotAvailable = true

@@ -6,6 +6,7 @@ is what the in-app update popup shows.
 
 ## [Unreleased]
 - When the stereo shuts down during Android Auto, CarLink no longer reports a dropped connection or shows "Reconnecting" while the screen goes dark: the session just ends.
+- Turning on "Switch the car hotspot on" from the "the car hotspot is off" card now switches it on and starts at once, without another tap on Try again.
 - When CarLink restarts in the background while Android Auto keeps showing the picture (small stereos run out of memory), a phone's Bluetooth or opening CarLink no longer cuts that picture to start again.
 - CarPlay over the car hotspot no longer asks you to type the hotspot's name and password when CarLink can read them from the stereo; it uses them, as Android Auto already did.
 - A CarPlay session that was slow to close can no longer come back by itself after you press Disconnect.

@@ -716,6 +716,9 @@ class CarLinkViewModel(application: Application) : AndroidViewModel(application)
             app.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,
                 android.net.Uri.parse("package:${app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+        // A start blocked on "the car hotspot is off" (whose card offers this switch) checks again at
+        // once, so it can switch the hotspot on itself instead of waiting for another tap.
+        if (on) session.onCarHotspotAllowed()
     }
 
     /** Root mode: turning it on asks the root manager once and grants everything setup asks for. */
