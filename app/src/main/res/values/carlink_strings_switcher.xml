@@ -14,6 +14,9 @@
     <string name="carlink_switcher_picture_size">Picture size</string>
     <string name="carlink_switcher_stereo_apps">Stereo apps</string>
     <string name="carlink_switcher_stereo_apps_value">Launcher</string>
+    <!-- Fork: the Radio tile opens OpenRadioFM on the stereo. -->
+    <string name="carlink_switcher_radio">Radio</string>
+    <string name="carlink_switcher_radio_value">OpenRadioFM</string>
     <!-- The CarLink tile's value: it opens CarLink's Home. -->
     <string name="carlink_switcher_open">Open</string>
     <string name="carlink_switcher_open_carlink">Open CarLink</string>

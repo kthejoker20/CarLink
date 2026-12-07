@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Material Icons Outlined "radio", Apache License 2.0. Fork-only: the floating panel's Radio tile. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="?android:attr/colorControlNormal">
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M20,6H8.3l8.26,-3.34L15.88,1L3.24,6.15C2.51,6.43 2,7.17 2,8v12c0,1.1 0.89,2 2,2h16c1.11,0 2,-0.9 2,-2V8C22,6.89 21.11,6 20,6zM20,8v3h-2V9h-2v2H4V8H20zM4,20v-7h16v7H4z" />
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M8,19c1.38,0 2.5,-1.12 2.5,-2.5S9.38,14 8,14s-2.5,1.12 -2.5,2.5S6.62,19 8,19z" />
+</vector>

@@ -84,6 +84,13 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
                 link = connected.copy(engine = Engine.ANDROID_AUTO, phoneName = "Pixel 9", transport = Transport.USB, path = null),
                 otherPhones = emptyList(), dimmer = 2))
         },
+        // Fork: OpenRadioFM installed, so the dock has a Radio tile.
+        entry("panel-radio") {
+            val since = remember { minutesAgo(8) }
+            Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.RIGHT_LOW, panel = ui(since = since).copy(
+                link = connected.copy(engine = Engine.ANDROID_AUTO, phoneName = "Pixel 9", path = null),
+                otherPhones = emptyList(), radioApp = true))
+        },
         entry("panel-several-phones") {
             val since = remember { minutesAgo(42) }
             Scene(Engine.CARPLAY, SwitcherStatus.OK, panel = ui(since = since).copy(otherPhones = listOf(pixel.copy(name = "Pixel 9"),

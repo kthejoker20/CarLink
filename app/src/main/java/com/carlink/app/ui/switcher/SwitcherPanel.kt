@@ -140,6 +140,8 @@ data class SwitcherUi(
     val confirmPhone: PairedPhone? = null,
     /** Opened from the steering wheel: the first row takes the focus. */
     val wheel: Boolean = false,
+    /** Fork: OpenRadioFM is installed, so the dock offers a Radio tile that opens it. */
+    val radioApp: Boolean = false,
 )
 
 /** What the panel can do; SwitcherController implements it. */
@@ -154,6 +156,8 @@ interface SwitcherActions {
     /** Reconnects so a saved size the session could not take live is used. */
     fun reconnectForSize() {}
     fun openStereoLauncher() {}
+    /** Fork: opens OpenRadioFM; the stereo's CarLink icon brings the picture back. */
+    fun openRadio() {}
     fun openHome() {}
     fun retry() {}
     fun disconnect() {}
@@ -345,7 +349,7 @@ private fun phoneSub(phone: PairedPhone, ui: SwitcherUi): String {
     return "$kind · ${stringResource(if (plugged) R.string.carlink_transport_usb_cable else R.string.carlink_transport_wireless)}"
 }
 
-/** Home's dock cells, two by two: Dimmer (its levels inline), Picture size, the stereo's apps, and CarLink. */
+/** Home's dock cells, two by two: Dimmer (its levels inline), Picture size, the stereo's apps, and CarLink; then Radio when OpenRadioFM is installed (fork). */
 @Composable
 private fun MiniDock(ui: SwitcherUi, actions: SwitcherActions) {
     val s = flowSizes
@@ -377,6 +381,14 @@ private fun MiniDock(ui: SwitcherUi, actions: SwitcherActions) {
             Tile(Modifier.weight(1f), actions::openHome) {
                 DockCellBody(R.drawable.carlink_ic_home, stringResource(R.string.app_name),
                     stringResource(R.string.carlink_switcher_open), false, Modifier.padding(horizontal = 14.dp))
+            }
+        }
+        if (ui.radioApp) {
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Tile(Modifier.weight(1f), actions::openRadio) {
+                    DockCellBody(R.drawable.carlink_ic_radio, stringResource(R.string.carlink_switcher_radio),
+                        stringResource(R.string.carlink_switcher_radio_value), false, Modifier.padding(horizontal = 14.dp))
+                }
             }
         }
     }

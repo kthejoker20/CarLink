@@ -24,6 +24,8 @@
 
     <!-- "Report a problem on GitHub" asks whether any browser opens web links (Android 11+ package visibility). -->
     <queries>
+        <!-- Fork: the floating panel's Radio tile opens OpenRadioFM -->
+        <package android:name="com.example.openradiofm" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.BROWSABLE" />

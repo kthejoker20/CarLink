@@ -86,6 +86,8 @@ import kotlin.math.min
  */
 object SwitcherController {
     private const val TAG = "CarLink-Switcher"
+    /** Fork: the radio app the panel's Radio tile opens (OpenRadioFM). */
+    private const val RADIO_PACKAGE = "com.example.openradiofm"
     private const val PREFS = "carlink_switcher"
     private const val IDLE_FADE_MS = 4_000L
     private const val IDLE_ALPHA = 0.55f
@@ -352,6 +354,9 @@ object SwitcherController {
         }
     }
 
+    /** Fork: OpenRadioFM's launch intent, or null when it isn't installed. */
+    private fun radioLaunch(): Intent? = runCatching { app.packageManager.getLaunchIntentForPackage(RADIO_PACKAGE) }.getOrNull()
+
     private fun buildUi(wheel: Boolean): SwitcherUi? {
         val engine = sessionEngine() ?: return null
         val settings = UnifiedSettingsStore(app).load()
@@ -370,6 +375,7 @@ object SwitcherController {
             sizePending = sizePending,
             dimmer = ScreenDimmer.level,
             wheel = wheel,
+            radioApp = radioLaunch() != null,
         )
     }
 
@@ -536,6 +542,13 @@ object SwitcherController {
             runCatching {
                 app.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }.onFailure { Log.w(TAG, "cannot open the stereo's launcher", it) }
+        }
+
+        override fun openRadio() {
+            closePanel()
+            val launch = radioLaunch() ?: return
+            runCatching { app.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { Log.w(TAG, "cannot open the radio", it) }
         }
 
         override fun openHome() {
