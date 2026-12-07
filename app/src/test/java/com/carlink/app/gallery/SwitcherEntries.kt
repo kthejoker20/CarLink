@@ -91,6 +91,13 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
                 link = connected.copy(engine = Engine.ANDROID_AUTO, phoneName = "Pixel 9", path = null),
                 otherPhones = emptyList(), radioApp = true))
         },
+        // Fork: the stereo reported the outside temperature, so the Radio row also shows it.
+        entry("panel-outside-temp") {
+            val since = remember { minutesAgo(8) }
+            Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.RIGHT_LOW, panel = ui(since = since).copy(
+                link = connected.copy(engine = Engine.ANDROID_AUTO, phoneName = "Pixel 9", path = null),
+                otherPhones = emptyList(), radioApp = true, outsideTemp = "41℉"))
+        },
         entry("panel-several-phones") {
             val since = remember { minutesAgo(42) }
             Scene(Engine.CARPLAY, SwitcherStatus.OK, panel = ui(since = since).copy(otherPhones = listOf(pixel.copy(name = "Pixel 9"),

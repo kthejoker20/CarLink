@@ -17,6 +17,8 @@
     <!-- Fork: the Radio tile opens OpenRadioFM on the stereo. -->
     <string name="carlink_switcher_radio">Radio</string>
     <string name="carlink_switcher_radio_value">OpenRadioFM</string>
+    <!-- Fork-only: the car's outside temperature, as the stereo's CAN box reports it (like "41℉"). -->
+    <string name="carlink_switcher_outside">Outside</string>
     <!-- The CarLink tile's value: it opens CarLink's Home. -->
     <string name="carlink_switcher_open">Open</string>
     <string name="carlink_switcher_open_carlink">Open CarLink</string>

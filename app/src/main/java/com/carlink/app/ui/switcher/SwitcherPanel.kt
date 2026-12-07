@@ -142,6 +142,8 @@ data class SwitcherUi(
     val wheel: Boolean = false,
     /** Fork: OpenRadioFM is installed, so the dock offers a Radio tile that opens it. */
     val radioApp: Boolean = false,
+    /** Fork: the car's outside temperature from the stereo's CAN box (like "41℉"); null before the first reading. */
+    val outsideTemp: String? = null,
 )
 
 /** What the panel can do; SwitcherController implements it. */
@@ -383,11 +385,19 @@ private fun MiniDock(ui: SwitcherUi, actions: SwitcherActions) {
                     stringResource(R.string.carlink_switcher_open), false, Modifier.padding(horizontal = 14.dp))
             }
         }
-        if (ui.radioApp) {
+        if (ui.radioApp || ui.outsideTemp != null) {
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                Tile(Modifier.weight(1f), actions::openRadio) {
-                    DockCellBody(R.drawable.carlink_ic_radio, stringResource(R.string.carlink_switcher_radio),
-                        stringResource(R.string.carlink_switcher_radio_value), false, Modifier.padding(horizontal = 14.dp))
+                if (ui.radioApp) {
+                    Tile(Modifier.weight(1f), actions::openRadio) {
+                        DockCellBody(R.drawable.carlink_ic_radio, stringResource(R.string.carlink_switcher_radio),
+                            stringResource(R.string.carlink_switcher_radio_value), false, Modifier.padding(horizontal = 14.dp))
+                    }
+                }
+                ui.outsideTemp?.let { temp ->
+                    Tile(Modifier.weight(1f)) {
+                        DockCellBody(R.drawable.carlink_ic_thermostat, stringResource(R.string.carlink_switcher_outside),
+                            temp, false, Modifier.padding(horizontal = 14.dp))
+                    }
                 }
             }
         }
