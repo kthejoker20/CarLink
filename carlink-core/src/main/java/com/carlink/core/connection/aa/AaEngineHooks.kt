@@ -46,7 +46,6 @@ object AaEngineHooks {
         HostIntegration.restartOnTaskRemoved = false
         HostIntegration.claimHiddenBottomStrip = false
         HostIntegration.vehicleEnergy = AaVehicleEnergy // EV routing, issue #115
-        AaCarSensors.install(app) // fork: the outside temperature as the ENVIRONMENT sensor, in front of the EV sensors
         refreshScreen(app)
         if (HostIntegration.turningScreen) Thread({ highResDecoder(app) }, "carlink-aa-decoder-probe").start()
         val prefs = app.getSharedPreferences(com.andrerinas.openheadunit.utils.Settings.PREFS_NAME, Context.MODE_PRIVATE)
