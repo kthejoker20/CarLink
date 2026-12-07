@@ -5,7 +5,6 @@ CarLink's releases, newest first. Versions follow `major.minor.patch`; each one 
 is what the in-app update popup shows.
 
 ## [Unreleased]
-- HCN stereos: the headlights switch CarPlay and Android Auto to dark only after sunset. With the headlight switch on Automatic the stereo reports the lights on even in daylight.
 - The floating button's panel has a Radio tile when OpenRadioFM is installed: one tap opens the radio, and the stereo's CarLink icon brings Android Auto or CarPlay back.
 - On HCN stereos the floating button's panel shows the car's outside temperature once the stereo reports it.
 - While Android Auto runs, the floating button shows that temperature in an open square instead of the radio.

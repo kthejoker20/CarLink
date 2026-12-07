@@ -58,8 +58,7 @@ internal object HeadUnitSignals {
             if (coagent) followLights(app, CoagentUnit.LIGHTS_KEY) else if (ScreenIll.present(app)) followLights(app, ScreenIll.KEY)
             // HCN: screen_brightness changes on every step of a slider drag, so ask only HcnBrightness
             // (install already ruled out the units above it in [lightsNight]).
-            // Re-read every minute too: the lights count as night only after sunset, which no key change marks.
-            else if (HcnBrightness.eligible(app)) followLights(app, HcnBrightness.KEY, everyMinute = true) { HcnBrightness.lightsNight(it) }
+            else if (HcnBrightness.eligible(app)) followLights(app, HcnBrightness.KEY) { HcnBrightness.lightsNight(it) }
             return
         }
         followLights(app, CAR_MODE)
@@ -99,7 +98,7 @@ internal object HeadUnitSignals {
     private const val FYT_ACC_ON = "com.fyt.boot.ACCON"
     private const val JOYING_ACC_ON = "com.zjinnova.zlink.action.POWER_ON"
 
-    private fun followLights(app: Context, key: String, everyMinute: Boolean = false, lights: (Context) -> Boolean? = ::lightsNight) {
+    private fun followLights(app: Context, key: String, lights: (Context) -> Boolean? = ::lightsNight) {
         fun read() {
             val night = lights(app)
             if (night != CarPlayHostIntegration.stereoNight) {
@@ -113,11 +112,6 @@ internal object HeadUnitSignals {
                 object : ContentObserver(Handler(Looper.getMainLooper())) {
                     override fun onChange(selfChange: Boolean) = read()
                 })
-        }
-        if (everyMinute) runCatching {
-            ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) = read()
-            }, IntentFilter(Intent.ACTION_TIME_TICK), ContextCompat.RECEIVER_NOT_EXPORTED)
         }
     }
 }

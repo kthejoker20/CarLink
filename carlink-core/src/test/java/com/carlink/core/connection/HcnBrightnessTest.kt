@@ -22,10 +22,7 @@ import org.robolectric.annotation.Config
 class HcnBrightnessTest {
     private val app get() = RuntimeEnvironment.getApplication()
 
-    @Before fun start() {
-        HcnBrightness.resetForTest()
-        HcnBrightness.sunDown = { true }
-    }
+    @Before fun start() = HcnBrightness.resetForTest()
 
     @After fun reset() {
         HostIntegration.carSignalKey = "car_mode"
@@ -93,18 +90,6 @@ class HcnBrightnessTest {
         assertEquals(HcnBrightness.KEY, HostIntegration.carSignalKey)
         brightness(10)
         assertEquals("Android Auto asks the same reading", true, HostIntegration.carSignalNight!!(app))
-    }
-
-    @Test fun theLightsCountAsNightOnlyAfterSunset() {
-        hcnFirmware()
-        levels(day = 10, night = 1, now = 10)
-        assertEquals(true, brightness(10, 1))
-        HcnBrightness.sunDown = { false }
-        assertEquals("headlight switch on Automatic in daylight: still day", false, HeadUnitSignals.lightsNight(app))
-        HcnBrightness.install(app)
-        assertEquals("Android Auto's car signal too", false, HostIntegration.carSignalNight!!(app))
-        HcnBrightness.sunDown = { true }
-        assertEquals(true, HeadUnitSignals.lightsNight(app))
     }
 
     @Test fun theSliderDraggedToTheNightLevelDoesNotMarkTheUnit() {
