@@ -7,6 +7,7 @@ is what the in-app update popup shows.
 ## [Unreleased]
 - The floating button's panel has a Radio tile when OpenRadioFM is installed: one tap opens the radio, and the stereo's CarLink icon brings Android Auto or CarPlay back.
 - On HCN stereos the floating button's panel shows the car's outside temperature once the stereo reports it.
+- While Android Auto runs, the floating button shows that temperature in an open square instead of the radio.
 - On HCN stereos Android Auto gets the car's outside temperature as its temperature sensor.
 - On HCN stereos each Android Auto start sets the directions volume to 27 of 40; the stereo starts it at 1.
 - On HCN stereos (MT8163) Day and night on Automatic now follows the headlights, read from the stereo's switch between its day and night screen brightness, for CarPlay and Android Auto; it starts after the first time CarLink sees the lights come on, and other stereos are not affected (#142).

@@ -258,7 +258,7 @@ object SwitcherController {
         val geometry = geometry()
         val spot = restore(geometry)
         val view = ButtonWindow(themedContext(), windowManager, geometry.button, spot, buttonCallbacks) {
-            Themed { buttonLook.let { SwitcherButton(it.engine, it.status, it.active) } }
+            Themed { buttonLook.let { SwitcherButton(it.engine, it.status, it.active, outsideTemp = buttonTemp) } }
         }
         view.contentDescription = app.getString(R.string.carlink_switcher_bubble)
         runCatching { view.show() }.onFailure {
@@ -368,15 +368,20 @@ object SwitcherController {
     /** Fork: the last outside temperature the stereo reported, or null. */
     private var outsideTemp: String? = null
 
+    /** Fork: the same, for the button; its own state so a new reading redraws the button without waking it. */
+    private var buttonTemp by mutableStateOf<String?>(null)
+
     private fun listenForOutsideTemp(application: Application) {
         val prefs = application.getSharedPreferences(PREFS_FORK, Context.MODE_PRIVATE)
         outsideTemp = prefs.getString(KEY_OUTSIDE_TEMP, null)
+        buttonTemp = outsideTemp
         // Exported: it comes from another app. Harmless elsewhere: nothing else sends it.
         ContextCompat.registerReceiver(application, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val temp = intent.getStringExtra(EXTRA_OUTSIDE_TEMP)?.trim()
                 if (temp.isNullOrEmpty() || temp == outsideTemp) return
                 outsideTemp = temp
+                buttonTemp = temp
                 prefs.edit().putString(KEY_OUTSIDE_TEMP, temp).apply()
                 panelUi = panelUi?.copy(outsideTemp = temp)
             }

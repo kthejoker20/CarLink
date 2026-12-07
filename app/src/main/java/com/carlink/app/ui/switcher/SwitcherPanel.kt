@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -57,6 +58,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -604,11 +606,20 @@ fun switcherIcon(engine: Engine?): SwitcherIcon = when (engine) {
 }
 
 /**
+ * Fork: the outside temperature as the button shows it, the number and a degree sign ("41℉" → "41°",
+ * "-5℃" → "-5°"); null when [text] has no number.
+ */
+fun buttonTemperature(text: String?): String? =
+    text?.let { Regex("""-?\d+""").find(it)?.value }?.let { "$it°" }
+
+/**
  * The floating button: a 72 dp disc (in its 76 dp touch window) with the running phone's glyph
  * and one status dot. [active] while its panel is open (an accent ring). Fading is done by its window.
+ * Fork: while Android Auto runs and the stereo has reported [outsideTemp], the glyph is an open square
+ * with the temperature in it (the driver asked for it on the MT8163 stereo).
  */
 @Composable
-fun SwitcherButton(engine: Engine?, status: SwitcherStatus, active: Boolean, modifier: Modifier = Modifier) {
+fun SwitcherButton(engine: Engine?, status: SwitcherStatus, active: Boolean, modifier: Modifier = Modifier, outsideTemp: String? = null) {
     FlowMaterial {
         val c = flowColors
         val disc = if (c.dark) Color(0xDB0D0D0E) else Color(0xEBFFFFFF)
@@ -624,7 +635,17 @@ fun SwitcherButton(engine: Engine?, status: SwitcherStatus, active: Boolean, mod
                 contentAlignment = Alignment.Center,
             ) {
                 val icon = switcherIcon(engine)
-                if (icon.res != null) Icon(painterResource(icon.res), null, Modifier.size(size * icon.fraction), tint = c.fg)
+                val temp = if (engine == Engine.ANDROID_AUTO) buttonTemperature(outsideTemp) else null
+                if (temp != null) {
+                    // An open square, as large as fits in the disc, with the temperature centred in it.
+                    val box = size * 0.66f
+                    Box(Modifier.size(box).border(size * 0.035f, c.fg, RoundedCornerShape(size * 0.08f)), contentAlignment = Alignment.Center) {
+                        val sp = with(LocalDensity.current) { (box * if (temp.length <= 3) 0.47f else 0.36f).toSp() }
+                        Text(temp, color = c.fg, fontSize = sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+                            style = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false)))
+                    }
+                }
+                else if (icon.res != null) Icon(painterResource(icon.res), null, Modifier.size(size * icon.fraction), tint = c.fg)
                 else com.carlink.app.ui.components.CarLinkMark(Modifier.size(size * icon.fraction), primaryTint = c.fg, accentTint = c.acc)
             }
             // The dot sits on the disc's upper right with a ring of the disc's colour, so it reads on any picture.

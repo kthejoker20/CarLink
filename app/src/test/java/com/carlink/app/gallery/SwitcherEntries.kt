@@ -66,6 +66,9 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
     listOf(
         entry("button-carplay") { Scene(Engine.CARPLAY, SwitcherStatus.OK) },
         entry("button-android-auto") { Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK) },
+        // Fork: the stereo reported the outside temperature, so the button shows it in an open square.
+        entry("button-android-auto-temp") { Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, temp = "41℉") },
+        entry("button-android-auto-temp-cold") { Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, temp = "-12℉") },
         // Before the session knows its phone: CarLink's own mark, amber while it reconnects.
         entry("button-reconnecting") { Scene(null, SwitcherStatus.WARN) },
         entry("button-stopped") { Scene(Engine.ANDROID_AUTO, SwitcherStatus.ERR) },
@@ -157,7 +160,7 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
  * drive off), and [panel] opened beside it (or [extra] for the prompt).
  */
 @Composable
-private fun Scene(engine: Engine?, status: SwitcherStatus, at: At = At.RIGHT, panel: SwitcherUi? = null,
+private fun Scene(engine: Engine?, status: SwitcherStatus, at: At = At.RIGHT, panel: SwitcherUi? = null, temp: String? = null,
                   extra: (@Composable (Spot, Int, SafeInsets) -> Unit)? = null) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         FakeProjection()
@@ -169,7 +172,7 @@ private fun Scene(engine: Engine?, status: SwitcherStatus, at: At = At.RIGHT, pa
             rightHandDrive = false)
         val spot = geometry.fromFraction(at.fx, at.fy)
         Box(Modifier.offset { IntOffset(spot.x, spot.y) }.size(with(density) { geometry.button.toDp() })) {
-            SwitcherButton(engine, status, active = panel != null || extra != null)
+            SwitcherButton(engine, status, active = panel != null || extra != null, outsideTemp = temp)
         }
         if (panel != null) SwitcherOverlay(panel, GallerySwitcherActions, spot, geometry.button, SafeInsets(), onOutside = {})
         extra?.invoke(spot, geometry.button, SafeInsets())

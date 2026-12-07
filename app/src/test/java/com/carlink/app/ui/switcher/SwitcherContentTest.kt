@@ -73,4 +73,12 @@ class SwitcherContentTest {
         // Android 12+ blocks touches under an untrusted overlay more opaque than 0.8.
         assertTrue(com.carlink.app.switcher.ScreenDimmer.ALPHAS.all { it <= 0.8f })
     }
+
+    @Test fun buttonTemperatureIsTheNumberAndADegreeSign() {
+        assertEquals("41°", buttonTemperature("41℉"))
+        assertEquals("-5°", buttonTemperature("-5℃"))
+        assertEquals("21°", buttonTemperature("21.5 °C"))
+        assertNull(buttonTemperature(""))
+        assertNull(buttonTemperature(null))
+    }
 }
