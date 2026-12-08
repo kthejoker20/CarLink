@@ -37,6 +37,8 @@ import com.carlink.app.ui.switcher.NowPlaying
 import com.carlink.app.ui.switcher.SwitchPromptCard
 import com.carlink.app.ui.switcher.SwitcherActions
 import com.carlink.app.ui.switcher.SwitcherButton
+import com.carlink.app.ui.switcher.SwitcherBar
+import com.carlink.app.ui.switcher.buttonTemperature
 import com.carlink.app.ui.switcher.SwitcherOverlay
 import com.carlink.app.ui.switcher.SwitcherPage
 import com.carlink.app.ui.switcher.SwitcherStatus
@@ -271,8 +273,14 @@ object SwitcherController {
         if (button != null) return
         val geometry = geometry()
         val spot = restore(geometry)
-        val view = ButtonWindow(themedContext(), windowManager, geometry.button, spot, buttonCallbacks) {
-            Themed { buttonLook.let { SwitcherButton(it.engine, it.status, it.active, outsideTemp = buttonTemp, cover = buttonCover) } }
+        val view = ButtonWindow(themedContext(), windowManager, geometry.button, geometry.height, spot, buttonCallbacks) {
+            Themed {
+                val look = buttonLook
+                // Fork: while OpenRadioFM plays, the button is the radio bar (the driver's prototype).
+                val np = barNowPlaying
+                if (np != null) SwitcherBar(np, buttonCover, buttonTemperature(buttonTemp), look.status, look.active)
+                else SwitcherButton(look.engine, look.status, look.active, outsideTemp = buttonTemp, cover = buttonCover)
+            }
         }
         view.contentDescription = app.getString(R.string.carlink_switcher_bubble)
         runCatching { view.show() }.onFailure {
@@ -280,8 +288,29 @@ object SwitcherController {
             return
         }
         button = view
+        barShown = isBar(geometry.button, geometry.height)
         anchor = spot
         wake()
+    }
+
+    /** Fork: whether the button window is the radio bar right now. */
+    private var barShown = false
+
+    /**
+     * Fork: the button becomes the radio bar when OpenRadioFM starts reporting (or back to the disc). The
+     * spot keeps its place as a share of the free area, so a disc on the right edge becomes a bar ending there.
+     */
+    private fun reshapeButton() {
+        val view = button ?: return
+        val bar = barNowPlaying != null
+        if (bar == barShown) return
+        val (fx, fy) = geometry(bar = barShown).fractionOf(view.spot)
+        val geometry = geometry(bar = bar)
+        val spot = geometry.fromFraction(fx, fy)
+        view.reshape(geometry.button, geometry.height, spot.x, spot.y)
+        barShown = bar
+        anchor = spot
+        if (screenGeometry != null) screenGeometry = geometry
     }
 
     private fun removeButton() {
@@ -404,10 +433,15 @@ object SwitcherController {
 
     /** Fork: what OpenRadioFM last said it is playing, and its cover once loaded. */
     private var nowPlaying: NowPlaying? = null
+    /** The same reading for the button, as state so the bar redraws when it changes. */
+    private var barNowPlaying by mutableStateOf<NowPlaying?>(null)
     private var nowPlayingCover by mutableStateOf<ImageBitmap?>(null)
     /** The cover on the button; its own state so a new reading redraws the button without waking it. */
     private var buttonCover by mutableStateOf<ImageBitmap?>(null)
     private var coverUrlLoaded: String? = null
+    /** The station's logo from OpenRadioFM: the art between songs, when there is no cover. */
+    private var stationLogo: ImageBitmap? = null
+    private var stationLogoHash = 0
 
     private fun listenForNowPlaying(application: Application) {
         // Exported: it comes from OpenRadioFM. Harmless elsewhere; nothing else sends this action.
@@ -424,7 +458,10 @@ object SwitcherController {
                     playing = intent.getBooleanExtra("playing", true),
                 )
                 nowPlaying = np
+                barNowPlaying = np
                 panelUi = panelUi?.copy(nowPlaying = np)
+                reshapeButton()
+                updateStationLogo(intent.getByteArrayExtra("logo"))
                 loadCover(intent.getStringExtra("cover")?.trim().orEmpty())
             }
         }, IntentFilter(ACTION_NOW_PLAYING), ContextCompat.RECEIVER_EXPORTED)
@@ -432,13 +469,29 @@ object SwitcherController {
 
     private fun String?.ifNullOrBlank(fallback: String) = if (this.isNullOrBlank()) fallback else this
 
-    /** Loads the Deezer cover URL off the main thread (once per URL) and shows it on the button and panel. */
+    /** Decodes a new station logo (only when its bytes change); shown at once if no song cover is up. */
+    private fun updateStationLogo(png: ByteArray?) {
+        val hash = png?.contentHashCode() ?: 0
+        if (hash == stationLogoHash) return
+        stationLogoHash = hash
+        stationLogo = png?.let { runCatching { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() }
+        if (coverUrlLoaded == null) showArt(stationLogo)
+    }
+
+    private fun showArt(image: ImageBitmap?) {
+        nowPlayingCover = image
+        buttonCover = image
+        panelUi = panelUi?.copy(nowPlayingCover = image)
+    }
+
+    /**
+     * Loads the Deezer cover URL off the main thread (once per URL) and shows it on the button and panel.
+     * With no song (between songs, a station's own text) or a failed download, the station's logo shows.
+     */
     private fun loadCover(url: String) {
         if (url.isEmpty()) {
             coverUrlLoaded = null
-            nowPlayingCover = null
-            buttonCover = null
-            panelUi = panelUi?.copy(nowPlayingCover = null)
+            showArt(stationLogo)
             return
         }
         if (url == coverUrlLoaded) return
@@ -454,10 +507,7 @@ object SwitcherController {
             }
             // A newer reading may have replaced this URL while it loaded.
             if (url != coverUrlLoaded) return@launch
-            val image = bitmap?.asImageBitmap()
-            nowPlayingCover = image
-            buttonCover = image
-            panelUi = panelUi?.copy(nowPlayingCover = image)
+            showArt(bitmap?.asImageBitmap() ?: stationLogo)
         }
     }
 
@@ -511,7 +561,8 @@ object SwitcherController {
             Themed {
                 val shown = panelUi ?: return@Themed
                 val screen = screenGeometry ?: return@Themed
-                SwitcherOverlay(shown, panelActions, anchor, screen.button, screen.insets, onOutside = { closePanel() })
+                SwitcherOverlay(shown, panelActions, anchor, screen.button, screen.insets, onOutside = { closePanel() },
+                    buttonHeightPx = screen.height)
             }
         }
         runCatching { view.show() }.onFailure {
@@ -713,7 +764,8 @@ object SwitcherController {
         restartAutoDecline()
         val gap = (16 * canvasDensity(min(geometry.screenWidth, geometry.screenHeight))).toInt()
         val view = PanelWindow(themedContext(), windowManager,
-            place = { w, h -> panelSpot(anchor, geometry.button, w, h, geometry.screenWidth, geometry.screenHeight, geometry.insets, gap) },
+            place = { w, h -> panelSpot(anchor, geometry.button, w, h, geometry.screenWidth, geometry.screenHeight, geometry.insets, gap,
+                buttonHeight = geometry.height) },
             onBack = ::declineSwitch, keyFor = { code ->
                 // A stray wheel press must not answer the question: the controls button does nothing here.
                 if (code == controlsKey()) PanelKey.Pass else panelKey(UnifiedSettingsStore(app).load().wheelKeys, code)
@@ -775,12 +827,18 @@ object SwitcherController {
 
     private fun themedContext(): Context = ContextThemeWrapper(windowContext, R.style.Theme_CarLink)
 
-    /** The screen, its bars and the button's size, in pixels. */
-    private fun geometry(): ButtonGeometry {
+    /** The screen, its bars and the button's size, in pixels; [bar]: the radio bar's size instead of the disc's (fork). */
+    private fun geometry(bar: Boolean = barNowPlaying != null): ButtonGeometry {
         val (width, height, insets) = screen()
         val unit = canvasDensity(min(width, height))
-        return ButtonGeometry(width, height, button = (ButtonGeometry.TOUCH_DP * unit).toInt(),
-            edge = (ButtonGeometry.EDGE_DP * unit).toInt(), rightHandDrive = UnifiedSettingsStore(app).load().rightHandDrive, insets = insets)
+        val edge = (ButtonGeometry.EDGE_DP * unit).toInt()
+        val disc = (ButtonGeometry.TOUCH_DP * unit).toInt()
+        // The bar never runs wider than the screen between its bars and edges (a phone in portrait).
+        val barWidth = (ButtonGeometry.BAR_WIDTH_DP * unit).toInt().coerceAtMost(width - insets.left - insets.right - 2 * edge)
+        val barHeight = (ButtonGeometry.BAR_HEIGHT_DP * unit).toInt()
+        val isBar = bar && barWidth > barHeight
+        return ButtonGeometry(width, height, button = if (isBar) barWidth else disc, edge = edge,
+            rightHandDrive = UnifiedSettingsStore(app).load().rightHandDrive, insets = insets, height = if (isBar) barHeight else disc)
     }
 
     /** Pixels per CarLink dp, the same scale CarLinkTheme uses (car canvas: 810dp short side). */

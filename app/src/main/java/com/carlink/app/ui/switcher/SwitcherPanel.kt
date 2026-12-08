@@ -181,8 +181,8 @@ data class NowPlaying(
         else -> frequency
     }
 
-    /** The small line under the headline: the frequency and station. */
-    val subline: String get() = listOf(frequency, station).filter { it.isNotBlank() }.joinToString("  ")
+    /** The small line under the headline: the frequency and station (the station only when the headline is not already it). */
+    val subline: String get() = listOf(frequency, station).filter { it.isNotBlank() && it != headline }.joinToString("  ")
 }
 
 /** What the panel can do; SwitcherController implements it. */
@@ -289,7 +289,8 @@ fun SwitcherPanel(ui: SwitcherUi, actions: SwitcherActions, modifier: Modifier =
  * whose tap only closes the panel, so it never also presses the phone's picture. No dimming.
  */
 @Composable
-fun SwitcherOverlay(ui: SwitcherUi, actions: SwitcherActions, anchor: Spot, buttonPx: Int, insets: SafeInsets, onOutside: () -> Unit) {
+fun SwitcherOverlay(ui: SwitcherUi, actions: SwitcherActions, anchor: Spot, buttonPx: Int, insets: SafeInsets, onOutside: () -> Unit,
+                    buttonHeightPx: Int = buttonPx) {
     val noRipple = remember { MutableInteractionSource() }
     Layout(
         content = {
@@ -299,10 +300,19 @@ fun SwitcherOverlay(ui: SwitcherUi, actions: SwitcherActions, anchor: Spot, butt
         modifier = Modifier.fillMaxSize().clickable(noRipple, indication = null, onClick = onOutside),
     ) { measurables, constraints ->
         val gap = 16.dp.roundToPx()
+        var maxHeight = constraints.maxHeight - insets.top - insets.bottom - 2 * gap
+        if (com.carlink.app.switcher.isBar(buttonPx, buttonHeightPx)) {
+            // Fork: under (or over) the radio bar, not covering it, when that leaves the card most of the screen;
+            // otherwise the card keeps its full height and may cover part of the bar (a tap there closes it).
+            val room = maxOf(com.carlink.app.switcher.barRoomBelow(anchor, buttonHeightPx, constraints.maxHeight, insets),
+                com.carlink.app.switcher.barRoomAbove(anchor, insets)) - 2 * gap
+            if (room >= maxHeight * 0.6f) maxHeight = minOf(maxHeight, room)
+        }
         val card = measurables.first().measure(Constraints(maxWidth = (constraints.maxWidth - 2 * gap).coerceAtLeast(0),
-            maxHeight = (constraints.maxHeight - insets.top - insets.bottom - 2 * gap).coerceAtLeast(0)))
+            maxHeight = maxHeight.coerceAtLeast(0)))
         layout(constraints.maxWidth, constraints.maxHeight) {
-            val spot = panelSpot(anchor, buttonPx, card.width, card.height, constraints.maxWidth, constraints.maxHeight, insets, gap)
+            val spot = panelSpot(anchor, buttonPx, card.width, card.height, constraints.maxWidth, constraints.maxHeight, insets, gap,
+                buttonHeight = buttonHeightPx)
             card.place(spot.x, spot.y)
         }
     }
@@ -772,6 +782,74 @@ fun SwitcherButton(engine: Engine?, status: SwitcherStatus, active: Boolean, mod
             Box(Modifier.align(Alignment.TopEnd).padding(top = unit * 6, end = unit * 6).size(unit * 20).background(disc, CircleShape),
                 contentAlignment = Alignment.Center) {
                 Box(Modifier.size(unit * 14).background(statusColor(status), CircleShape))
+            }
+        }
+    }
+}
+
+/**
+ * Fork: the button as the radio bar while OpenRadioFM plays (the driver's prototype): cover, signal,
+ * "Artist — Song" over the frequency and station, and the outside [temp]. Solid, day or night like the
+ * disc; sized by its window, every part a share of its height so it reads the same on any screen.
+ * A tap opens the panel and a long press drags it, as with the disc (its window handles both).
+ */
+@Composable
+fun SwitcherBar(np: NowPlaying, cover: ImageBitmap?, temp: String?, status: SwitcherStatus, active: Boolean,
+                modifier: Modifier = Modifier) {
+    FlowMaterial {
+        val c = flowColors
+        val surface = if (c.dark) Color(0xFF15181D) else Color(0xFFF6F8FA)
+        val lite = LocalLiteRendering.current
+        BoxWithConstraints(modifier.fillMaxSize()) {
+            // A small inset inside the window, as the disc has, for the shadow and the status dot.
+            val inset = maxHeight * 0.05f
+            val h = maxHeight - inset * 2
+            val shape = RoundedCornerShape(h * 0.32f)
+            val density = LocalDensity.current
+            fun sp(dp: androidx.compose.ui.unit.Dp) = with(density) { dp.toSp() }
+            Row(
+                Modifier.fillMaxSize().padding(inset)
+                    .then(if (lite) Modifier else Modifier.shadow(3.dp, shape, ambientColor = Color.Black, spotColor = Color.Black))
+                    .background(surface, shape)
+                    .border(if (active) 2.dp else 1.dp, if (active) c.accText else c.fg.copy(alpha = 0.18f), shape)
+                    .padding(horizontal = h * 0.14f, vertical = h * 0.08f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val art = h * 0.76f
+                Box(Modifier.size(art).clip(RoundedCornerShape(art * 0.2f)).background(c.hi), contentAlignment = Alignment.Center) {
+                    if (cover != null) Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Icon(painterResource(R.drawable.carlink_ic_radio), null, Modifier.size(art * 0.5f), tint = c.dim)
+                }
+                Spacer(Modifier.width(h * 0.2f))
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(h * 0.04f)) {
+                    for (i in 1..5) {
+                        Box(Modifier.width(h * 0.075f).height(h * (0.14f + 0.075f * i)).clip(RoundedCornerShape(h * 0.02f))
+                            .background(if (i <= np.signal) c.acc else c.fg.copy(alpha = 0.18f)))
+                    }
+                }
+                Spacer(Modifier.width(h * 0.22f))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                    val tight = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                    // The theme's line height is for its own sizes: set ours, or the second line is cut off.
+                    Text(np.headline, color = c.fg, fontSize = sp(h * 0.25f), lineHeight = sp(h * 0.3f), fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = tight)
+                    if (np.subline.isNotBlank()) {
+                        Spacer(Modifier.height(h * 0.04f))
+                        Text(np.subline, color = c.dim, fontSize = sp(h * 0.19f), lineHeight = sp(h * 0.23f), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, style = tight)
+                    }
+                }
+                if (temp != null) {
+                    Spacer(Modifier.width(h * 0.16f))
+                    Box(Modifier.width(1.dp).height(h * 0.5f).background(c.fg.copy(alpha = 0.14f)))
+                    Spacer(Modifier.width(h * 0.16f))
+                    Text(temp, color = c.fg, fontSize = sp(h * 0.3f), lineHeight = sp(h * 0.34f), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                        style = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false)))
+                }
+            }
+            // The status dot on the bar's upper right, ringed in its colour, as on the disc.
+            Box(Modifier.align(Alignment.TopEnd).size(h * 0.24f).background(surface, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(h * 0.16f).background(statusColor(status), CircleShape))
             }
         }
     }

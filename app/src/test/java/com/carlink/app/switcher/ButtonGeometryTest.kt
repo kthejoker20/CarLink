@@ -2,6 +2,7 @@ package com.carlink.app.switcher
 
 import com.carlink.core.core.Engine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -93,5 +94,28 @@ class ButtonGeometryTest {
         assertEquals(1080 - 16 - 700, panelSpot(Spot(1700, 980), 100, 500, 700, 1920, 1080, insets, 16).y)
         // A narrow screen: kept inside even if it then covers the button.
         assertEquals(16, panelSpot(Spot(150, 400), 100, 380, 300, 400, 860, SafeInsets(), 16).x)
+    }
+
+    // Fork: the radio bar (wider than tall).
+    @Test fun barKeepsItsWholeWidthAndHeightOnScreen() {
+        val bar = ButtonGeometry(1024, 600, button = 460, edge = 6, rightHandDrive = false, height = 74)
+        assertEquals(Spot(1024 - 6 - 460, 600 - 6 - 74), bar.snapClear(5000, 5000))
+        assertEquals(Spot(1024 - 460, 600 - 74), bar.clampDrag(5000, 5000))
+        // A disc on the right edge becomes a bar ending at the right edge.
+        val disc = ButtonGeometry(1024, 600, button = 56, edge = 6, rightHandDrive = false)
+        val (fx, fy) = disc.fractionOf(disc.snapClear(5000, 200))
+        assertEquals(1024 - 6, bar.fromFraction(fx, fy).x + 460)
+    }
+
+    @Test fun panelOpensUnderTheBarOrOverIt() {
+        // Bar at the top centre: the panel opens under it, centred on it.
+        val top = panelSpot(Spot(282, 6), 460, 500, 400, 1024, 600, SafeInsets(), 16, buttonHeight = 74)
+        assertEquals(Spot(282 + 230 - 250, 6 + 74 + 16), top)
+        // Bar near the bottom: over it.
+        assertEquals(500 - 16 - 300, panelSpot(Spot(282, 500), 460, 500, 300, 1024, 600, SafeInsets(), 16, buttonHeight = 74).y)
+        // Bar mid-right with no room under or over it for a tall panel: beside it, on the side with more room.
+        assertEquals(Spot(560 - 16 - 380, 16), panelSpot(Spot(560, 200), 460, 380, 500, 1024, 600, SafeInsets(), 16, buttonHeight = 74))
+        assertTrue(isBar(460, 74))
+        assertFalse(isBar(56, 56))
     }
 }

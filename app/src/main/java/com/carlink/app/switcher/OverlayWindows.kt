@@ -120,7 +120,8 @@ internal abstract class OverlayWindow(context: Context, protected val windowMana
 internal class ButtonWindow(
     context: Context,
     windowManager: WindowManager,
-    size: Int,
+    width: Int,
+    height: Int,
     spot: Spot,
     private val callbacks: Callbacks,
     content: @Composable () -> Unit,
@@ -132,7 +133,7 @@ internal class ButtonWindow(
         fun onRelease(x: Int, y: Int)
     }
 
-    override val params = overlayParams(size, size, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, "CarLink switcher").apply {
+    override val params = overlayParams(width, height, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, "CarLink switcher").apply {
         x = spot.x
         y = spot.y
     }
@@ -160,6 +161,15 @@ internal class ButtonWindow(
 
     fun moveTo(x: Int, y: Int) {
         if (params.x == x && params.y == y) return
+        params.x = x
+        params.y = y
+        if (isAttachedToWindow) runCatching { windowManager.updateViewLayout(this, params) }
+    }
+
+    /** Fork: the button becomes the radio bar (or back) at [x], [y]: one layout pass, so it never flashes at the old size. */
+    fun reshape(width: Int, height: Int, x: Int, y: Int) {
+        params.width = width
+        params.height = height
         params.x = x
         params.y = y
         if (isAttachedToWindow) runCatching { windowManager.updateViewLayout(this, params) }

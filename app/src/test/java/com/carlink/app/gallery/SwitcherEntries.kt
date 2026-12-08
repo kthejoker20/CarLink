@@ -46,7 +46,10 @@ private val switcherConfigs = setOf("car-landscape", "tablet", "tablet-landscape
 private object GallerySwitcherActions : SwitcherActions
 
 /** Where the button sits in a frame, as a share of the free area (the device stores the same fractions). */
-private enum class At(val fx: Float, val fy: Float) { RIGHT(1f, 0.33f), LEFT(0f, 0.7f), RIGHT_LOW(1f, 0.6f) }
+private val galleryNowPlaying = com.carlink.app.ui.switcher.NowPlaying(frequency = "96.1", band = "FM", station = "The Rock",
+    artist = "Pantera", song = "Domination", signal = 4, playing = true)
+
+private enum class At(val fx: Float, val fy: Float) { RIGHT(1f, 0.33f), LEFT(0f, 0.7f), RIGHT_LOW(1f, 0.6f), TOP(0.5f, 0f) }
 
 /**
  * The floating switcher over a stand-in for the phone's picture (the real windows are overlays above
@@ -75,6 +78,27 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
         entry("panel", phone = true) {
             val since = remember { minutesAgo(42) }
             Scene(Engine.CARPLAY, SwitcherStatus.OK, panel = ui(since = since))
+        },
+        // Fork: OpenRadioFM is playing, so the button is the radio bar (top centre, as in the driver's prototype).
+        entry("bar-radio") {
+            Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.TOP, temp = "31℉", bar = galleryNowPlaying)
+        },
+        // Fork: between songs (no artist or title): the station, its frequency and the temperature stay up.
+        entry("bar-radio-between-songs") {
+            Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.TOP, temp = "31℉", bar = com.carlink.app.ui.switcher.NowPlaying(
+                frequency = "96.1", station = "The Rock", radioText = "96.1 THE ROCK", signal = 3))
+        },
+        // Fork: the bar tapped at the top: the panel opens under it.
+        entry("bar-radio-panel") {
+            val since = remember { minutesAgo(7) }
+            Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.TOP, temp = "31℉", bar = galleryNowPlaying,
+                panel = ui(since = since).copy(nowPlaying = galleryNowPlaying, outsideTemp = "31℉"))
+        },
+        // Fork: the bar where the disc rested (right, a third down): too little room under it, so the panel keeps its height.
+        entry("bar-radio-panel-right") {
+            val since = remember { minutesAgo(7) }
+            Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.RIGHT, temp = "31℉", bar = galleryNowPlaying,
+                panel = ui(since = since).copy(nowPlaying = galleryNowPlaying, outsideTemp = "31℉"))
         },
         // Fork: OpenRadioFM is playing, so the panel shows the now-playing section above the dock.
         entry("panel-now-playing", phone = true) {
@@ -170,6 +194,7 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
  */
 @Composable
 private fun Scene(engine: Engine?, status: SwitcherStatus, at: At = At.RIGHT, panel: SwitcherUi? = null, temp: String? = null,
+                  bar: com.carlink.app.ui.switcher.NowPlaying? = null,
                   extra: (@Composable (Spot, Int, SafeInsets) -> Unit)? = null) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         FakeProjection()
@@ -177,13 +202,19 @@ private fun Scene(engine: Engine?, status: SwitcherStatus, at: At = At.RIGHT, pa
         val w = constraints.maxWidth
         val h = constraints.maxHeight
         val unit = density.density
-        val geometry = ButtonGeometry(w, h, (ButtonGeometry.TOUCH_DP * unit).toInt(), (ButtonGeometry.EDGE_DP * unit).toInt(),
-            rightHandDrive = false)
+        val edge = (ButtonGeometry.EDGE_DP * unit).toInt()
+        // Fork: the radio bar, sized as the controller sizes it.
+        val bw = if (bar != null) (ButtonGeometry.BAR_WIDTH_DP * unit).toInt().coerceAtMost(w - 2 * edge) else (ButtonGeometry.TOUCH_DP * unit).toInt()
+        val bh = if (bar != null) (ButtonGeometry.BAR_HEIGHT_DP * unit).toInt() else bw
+        val geometry = ButtonGeometry(w, h, bw, edge, rightHandDrive = false, height = bh)
         val spot = geometry.fromFraction(at.fx, at.fy)
-        Box(Modifier.offset { IntOffset(spot.x, spot.y) }.size(with(density) { geometry.button.toDp() })) {
-            SwitcherButton(engine, status, active = panel != null || extra != null, outsideTemp = temp)
+        Box(Modifier.offset { IntOffset(spot.x, spot.y) }.size(with(density) { geometry.button.toDp() }, with(density) { geometry.height.toDp() })) {
+            if (bar != null) com.carlink.app.ui.switcher.SwitcherBar(bar, null, com.carlink.app.ui.switcher.buttonTemperature(temp),
+                status, active = panel != null)
+            else SwitcherButton(engine, status, active = panel != null || extra != null, outsideTemp = temp)
         }
-        if (panel != null) SwitcherOverlay(panel, GallerySwitcherActions, spot, geometry.button, SafeInsets(), onOutside = {})
+        if (panel != null) SwitcherOverlay(panel, GallerySwitcherActions, spot, geometry.button, SafeInsets(), onOutside = {},
+            buttonHeightPx = geometry.height)
         extra?.invoke(spot, geometry.button, SafeInsets())
     }
 }

@@ -96,23 +96,26 @@ data class Spot(val x: Int, val y: Int)
 data class ButtonGeometry(
     val screenWidth: Int,
     val screenHeight: Int,
+    /** The touch window's width (and its height, unless [height] says otherwise). */
     val button: Int,
     val edge: Int,
     val rightHandDrive: Boolean,
     val insets: SafeInsets = SafeInsets(),
+    /** Fork: the touch window's height; less than [button] for the wide radio bar. */
+    val height: Int = button,
 ) {
     val landscape: Boolean get() = screenWidth >= screenHeight
     private val minX get() = insets.left + edge
     private val maxX get() = (screenWidth - insets.right - edge - button).coerceAtLeast(minX)
     private val minY get() = insets.top + edge
-    private val maxY get() = (screenHeight - insets.bottom - edge - button).coerceAtLeast(minY)
+    private val maxY get() = (screenHeight - insets.bottom - edge - height).coerceAtLeast(minY)
 
     /** Where a button dropped with its top-left corner at ([x], [y]) rests: right there, or just inside the bars and edges. */
     fun snapClear(x: Int, y: Int): Spot = Spot(x.coerceIn(minX, maxX), y.coerceIn(minY, maxY))
 
     /** Keeps a button being dragged on screen (it may cross a bar while the finger moves it). */
     fun clampDrag(x: Int, y: Int): Spot =
-        Spot(x.coerceIn(0, (screenWidth - button).coerceAtLeast(0)), y.coerceIn(0, (screenHeight - button).coerceAtLeast(0)))
+        Spot(x.coerceIn(0, (screenWidth - button).coerceAtLeast(0)), y.coerceIn(0, (screenHeight - height).coerceAtLeast(0)))
 
     /** (0, 0) at the free area's top-left spot, (1, 1) at its bottom-right one. */
     fun fractionOf(spot: Spot): Pair<Float, Float> = fraction(spot.x, minX, maxX) to fraction(spot.y, minY, maxY)
@@ -132,6 +135,9 @@ data class ButtonGeometry(
         const val DISC_DP = 72
         const val TOUCH_DP = 76
         const val DEFAULT_Y = 0.33f
+        /** Fork: the radio bar the button becomes while OpenRadioFM plays (about 490 × 83 px on a 1024 × 600 stereo). */
+        const val BAR_WIDTH_DP = 660
+        const val BAR_HEIGHT_DP = 112
     }
 }
 
@@ -141,16 +147,38 @@ data class ButtonGeometry(
  * top-left corner out. Shared by the overlay windows and the screenshot gallery.
  */
 fun panelSpot(button: Spot, buttonSize: Int, panelWidth: Int, panelHeight: Int,
-              screenWidth: Int, screenHeight: Int, insets: SafeInsets, gap: Int): Spot {
+              screenWidth: Int, screenHeight: Int, insets: SafeInsets, gap: Int, buttonHeight: Int = buttonSize): Spot {
+    val x: Int
+    val y: Int
     val roomRight = screenWidth - insets.right - (button.x + buttonSize)
     val roomLeft = button.x - insets.left
-    val x = if (roomRight >= roomLeft) button.x + buttonSize + gap else button.x - gap - panelWidth
-    val y = button.y + buttonSize / 2 - panelHeight / 2
+    val below = barRoomBelow(button, buttonHeight, screenHeight, insets)
+    val above = barRoomAbove(button, insets)
+    // Fork: the wide radio bar opens its panel under it (or over it) when the panel fits there, else beside
+    // it when it fits there, else under or over it anyway (kept on screen, so it may cover part of the bar).
+    val barVertical = isBar(buttonSize, buttonHeight) &&
+        (maxOf(below, above) >= panelHeight + 2 * gap || maxOf(roomLeft, roomRight) < panelWidth + 2 * gap)
+    if (barVertical) {
+        x = button.x + buttonSize / 2 - panelWidth / 2
+        y = if (below >= above) button.y + buttonHeight + gap else button.y - gap - panelHeight
+    } else {
+        x = if (roomRight >= roomLeft) button.x + buttonSize + gap else button.x - gap - panelWidth
+        y = button.y + buttonHeight / 2 - panelHeight / 2
+    }
     val minX = insets.left + gap
     val minY = insets.top + gap
     return Spot(x.coerceIn(minX, (screenWidth - insets.right - gap - panelWidth).coerceAtLeast(minX)),
         y.coerceIn(minY, (screenHeight - insets.bottom - gap - panelHeight).coerceAtLeast(minY)))
 }
+
+/** Fork: a touch window wider than tall is the radio bar. */
+fun isBar(buttonWidth: Int, buttonHeight: Int): Boolean = buttonHeight < buttonWidth
+
+/** Fork: the screen below and above the radio bar, inside the bars, where its panel may open. */
+fun barRoomBelow(button: Spot, buttonHeight: Int, screenHeight: Int, insets: SafeInsets): Int =
+    screenHeight - insets.bottom - (button.y + buttonHeight)
+
+fun barRoomAbove(button: Spot, insets: SafeInsets): Int = button.y - insets.top
 
 /** What a key does in the open panel. */
 sealed interface PanelKey {
