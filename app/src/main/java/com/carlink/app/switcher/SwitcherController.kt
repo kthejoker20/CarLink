@@ -100,7 +100,8 @@ object SwitcherController {
     private const val KEY_OUTSIDE_TEMP = "outside_temp"
     private const val PREFS = "carlink_switcher"
     private const val IDLE_FADE_MS = 4_000L
-    private const val IDLE_ALPHA = 0.55f
+    /** Fork: the driver wants the button solid, so it no longer fades when left alone. */
+    private const val IDLE_ALPHA = 1f
 
     private lateinit var app: Application
     private val main = Handler(Looper.getMainLooper())

@@ -622,7 +622,8 @@ fun buttonTemperature(text: String?): String? =
 fun SwitcherButton(engine: Engine?, status: SwitcherStatus, active: Boolean, modifier: Modifier = Modifier, outsideTemp: String? = null) {
     FlowMaterial {
         val c = flowColors
-        val disc = if (c.dark) Color(0xDB0D0D0E) else Color(0xEBFFFFFF)
+        // Fork: solid, not see-through (the driver asked for it on the MT8163 stereo).
+        val disc = if (c.dark) Color(0xFF0D0D0E) else Color(0xFFFFFFFF)
         val lite = LocalLiteRendering.current
         // Sized by its window (76 dp in CarLink's own scale), the disc a share of it, so the two always agree.
         BoxWithConstraints(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
