@@ -138,7 +138,7 @@ data class ButtonGeometry(
         const val TOUCH_DP = 76
         const val DEFAULT_Y = 0.33f
         /** Fork: the radio bar the button becomes while OpenRadioFM plays (about 490 × 83 px on a 1024 × 600 stereo). */
-        const val BAR_WIDTH_DP = 660
+        const val BAR_WIDTH_DP = 495
         const val BAR_HEIGHT_DP = 90
     }
 }
