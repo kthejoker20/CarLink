@@ -70,4 +70,5 @@
     <string name="carlink_weather_no_location">No GPS position yet. Try again in a minute.</string>
     <string name="carlink_weather_failed">Can\'t reach the National Weather Service. Check the internet connection.</string>
     <string name="carlink_weather_radar_loading">Loading radar…</string>
+    <string name="carlink_weather_radar_failed">Radar unavailable right now.</string>
 </resources>

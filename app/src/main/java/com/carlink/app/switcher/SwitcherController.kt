@@ -44,6 +44,7 @@ import com.carlink.app.ui.switcher.barTemperature
 import com.carlink.app.ui.switcher.buttonTemperature
 import com.carlink.app.ui.switcher.SwitcherOverlay
 import com.carlink.app.ui.switcher.WeatherOverlay
+import com.carlink.app.ui.switcher.RadarLoop
 import com.carlink.app.ui.switcher.SwitcherPage
 import com.carlink.app.ui.switcher.SwitcherStatus
 import com.carlink.app.ui.switcher.SwitcherUi
@@ -498,24 +499,28 @@ object SwitcherController {
     private var weather: PanelWindow? = null
     private var weatherUi by mutableStateOf<WeatherUi>(WeatherUi.Locating)
     private var weatherUpdated by mutableStateOf<String?>(null)
-    private var radar by mutableStateOf<android.graphics.drawable.Drawable?>(null)
-    private var radarFor: String? = null
+    private var radarFrames by mutableStateOf<List<RadarFrame>>(emptyList())
+    private var radarFailed by mutableStateOf(false)
     private var radarAt = 0L
+    private var radarLat = 0.0
+    private var radarLon = 0.0
+    private var radarNight = false
+    private var radarJob: kotlinx.coroutines.Job? = null
     private var weatherJob: kotlinx.coroutines.Job? = null
 
-    /** A forecast at start, then every 30 minutes (5 after a failure): kind to the Weather Service, never stale. */
+    /** A forecast at start, then every 30 minutes (5 after a failure): kind to the Weather Service. */
     private fun startWeatherRefresh() {
         scope.launch {
             while (true) {
-                val ok = refreshWeather()
+                val ok = refreshWeather(null)
                 delay(if (ok) NwsWeather.FRESH_MS else 5 * 60_000L)
             }
         }
     }
 
-    private suspend fun refreshWeather(): Boolean {
+    private suspend fun refreshWeather(known: android.location.Location?): Boolean {
         if (weatherUi !is WeatherUi.Ready) weatherUi = WeatherUi.Locating
-        val where = NwsWeather.location(app)
+        val where = known ?: NwsWeather.location(app)
         if (where == null) {
             if (weatherUi !is WeatherUi.Ready) weatherUi = WeatherUi.NoLocation
             return false
@@ -525,7 +530,6 @@ object SwitcherController {
             .fold({ report ->
                 weatherUi = WeatherUi.Ready(report)
                 weatherUpdated = android.text.format.DateFormat.getTimeFormat(app).format(java.util.Date(report.fetchedAt))
-                if (weather != null) loadRadar(report.radarStation)
                 true
             }, {
                 Log.w(TAG, "weather: ${it.message}")
@@ -534,24 +538,21 @@ object SwitcherController {
             })
     }
 
+    /** Night as the bar shows it: the stereo's headlights, else the theme setting, else Android's. */
+    private fun weatherNight(): Boolean = com.carlink.core.connection.StereoLights.night.value ?: when (preferences.themeMode) {
+        com.carlink.app.ui.theme.ThemeMode.DARK -> true
+        com.carlink.app.ui.theme.ThemeMode.LIGHT -> false
+        else -> (app.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+
     private fun openWeather() {
         if (weather != null) return
         val view = PanelWindow(themedContext(), windowManager, place = null, onBack = ::closeWeather, onClose = ::closeWeather,
             focusable = front.projections.isEmpty()) {
             Themed {
                 WeatherOverlay(weatherUi, weatherUpdated, onClose = ::closeWeather) { modifier ->
-                    val image = radar
-                    if (image == null) {
-                        androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.carlink_weather_radar_loading),
-                            color = com.carlink.app.ui.flow.flowColors.dim)
-                    } else {
-                        androidx.compose.ui.viewinterop.AndroidView({ android.widget.ImageView(it).apply {
-                            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                        } }, modifier, update = {
-                            it.setImageDrawable(image)
-                            (image as? android.graphics.drawable.Animatable)?.start()
-                        })
-                    }
+                    RadarLoop(radarFrames, radarFailed, modifier)
                 }
             }
         }
@@ -560,11 +561,14 @@ object SwitcherController {
             return
         }
         weather = view
-        val ready = weatherUi as? WeatherUi.Ready
-        if (ready == null || System.currentTimeMillis() - ready.report.fetchedAt >= NwsWeather.FRESH_MS) {
-            if (weatherJob?.isActive != true) weatherJob = scope.launch { refreshWeather() }
-        } else {
-            loadRadar(ready.report.radarStation)
+        // Where the car is now: the forecast catches up if it moved ~10 miles since, and the radar centres on it.
+        if (weatherJob?.isActive != true) weatherJob = scope.launch {
+            val where = NwsWeather.location(app)
+            val ready = (weatherUi as? WeatherUi.Ready)?.report
+            val moved = where != null && ready != null && NwsWeather.distance(ready.lat, ready.lon, where.latitude, where.longitude) > 16_000f
+            if (ready == null || moved || System.currentTimeMillis() - ready.fetchedAt >= NwsWeather.FRESH_MS) refreshWeather(where)
+            if (where != null && weather != null) loadRadar(where.latitude, where.longitude)
+            else if (where == null) radarFailed = true
         }
     }
 
@@ -572,32 +576,25 @@ object SwitcherController {
         val view = weather ?: return
         weather = null
         view.remove()
-        (radar as? android.graphics.drawable.Animatable)?.stop()
     }
 
-    /** The radar's last hour, looping (a still before Android 9); fetched only while the screen is open, reused for 5 minutes. */
-    private fun loadRadar(station: String) {
-        if (station.isBlank()) return
-        if (station == radarFor && System.currentTimeMillis() - radarAt < 5 * 60_000L && radar != null) return
-        radarFor = station
-        radarAt = System.currentTimeMillis()
-        scope.launch {
-            val image = withContext(Dispatchers.IO) {
-                runCatching {
-                    if (android.os.Build.VERSION.SDK_INT >= 28) {
-                        val bytes = NwsWeather.bytes(NwsWeather.radarLoopUrl(station))
-                        android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes)))
-                    } else {
-                        val bytes = NwsWeather.bytes(NwsWeather.radarStillUrl(station))
-                        android.graphics.drawable.BitmapDrawable(app.resources, android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-                    }
-                }.onFailure { Log.w(TAG, "radar: ${it.message}") }.getOrNull()
-            }
-            if (image == null) radarAt = 0L
-            else {
-                (radar as? android.graphics.drawable.Animatable)?.stop()
-                radar = image
-            }
+    /** The loop for [lat],[lon]; the last one is kept while under 5 minutes old, the car under 3 km away and the light the same. */
+    private fun loadRadar(lat: Double, lon: Double) {
+        val night = weatherNight()
+        if (radarFrames.isNotEmpty() && System.currentTimeMillis() - radarAt < 5 * 60_000L && night == radarNight &&
+            NwsWeather.distance(radarLat, radarLon, lat, lon) < 3_000f) return
+        if (radarJob?.isActive == true) return
+        radarFailed = false
+        radarJob = scope.launch {
+            runCatching { NwsRadar.loop(app, lat, lon, night, android.text.format.DateFormat.is24HourFormat(app)) }
+                .onSuccess {
+                    radarFrames = it
+                    radarAt = System.currentTimeMillis(); radarLat = lat; radarLon = lon; radarNight = night
+                }
+                .onFailure {
+                    Log.w(TAG, "radar: ${it.message}")
+                    if (radarFrames.isEmpty()) radarFailed = true
+                }
         }
     }
 

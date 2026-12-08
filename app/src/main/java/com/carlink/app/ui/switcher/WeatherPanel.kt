@@ -25,6 +25,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -139,6 +142,41 @@ private fun DayRow(d: DayCast, k: Float) {
             modifier = Modifier.padding(horizontal = 10.dp * k))
         Text(d.high?.let { "$it°" } ?: "", style = flowText((24 * k).sp, FontWeight.Bold), color = c.fg, maxLines = 1)
         Text(d.low?.let { " / $it°" } ?: "", style = flowText((22 * k).sp), color = c.dim, maxLines = 1)
+    }
+}
+
+/**
+ * Fork: the radar loop: each frame in turn every half second, the newest held 2 seconds, with its time
+ * in the corner; "Loading radar…" until the first one is in.
+ */
+@Composable
+fun RadarLoop(frames: List<com.carlink.app.switcher.RadarFrame>, failed: Boolean, modifier: Modifier) {
+    val c = flowColors
+    val k = flowSizes.button / 96.dp
+    if (frames.isEmpty()) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text(stringResource(if (failed) R.string.carlink_weather_radar_failed else R.string.carlink_weather_radar_loading),
+                style = flowText((20 * k).sp), color = c.dim)
+        }
+        return
+    }
+    var index by androidx.compose.runtime.remember(frames) { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(frames) {
+        while (true) {
+            kotlinx.coroutines.delay(if (index == frames.lastIndex) 2_000L else 500L)
+            index = (index + 1) % frames.size
+        }
+    }
+    val frame = frames[index.coerceIn(0, frames.lastIndex)]
+    val bitmap = androidx.compose.runtime.remember(frame) { frame.image.asImageBitmap() }
+    Box(modifier) {
+        androidx.compose.foundation.Image(bitmap, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        val tag = RoundedCornerShape(10.dp * k)
+        Text(frame.label, style = flowText((18 * k).sp, FontWeight.SemiBold), color = c.fg,
+            modifier = Modifier.align(Alignment.BottomStart).padding(10.dp * k).background(c.panel.copy(alpha = 0.85f), tag)
+                .padding(horizontal = 10.dp * k, vertical = 4.dp * k))
+        // Where in the loop: a thin bar along the bottom.
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth((index + 1f) / frames.size).height(4.dp * k).background(c.acc))
     }
 }
 

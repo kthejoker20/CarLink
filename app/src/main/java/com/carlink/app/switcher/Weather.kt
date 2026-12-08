@@ -33,9 +33,12 @@ data class WeatherReport(
     val place: String,
     val hours: List<HourCast>,
     val days: List<DayCast>,
-    /** The nearest NWS radar ("KMKX"), for its picture. */
+    /** The nearest NWS radar ("KMKX"). */
     val radarStation: String,
     val fetchedAt: Long,
+    /** Where it was fetched for. */
+    val lat: Double = 0.0,
+    val lon: Double = 0.0,
 )
 
 /** What the weather screen shows. */
@@ -65,17 +68,13 @@ object NwsWeather {
         val place = listOfNotNull(rel?.optString("city")?.ifBlank { null }, rel?.optString("state")?.ifBlank { null }).joinToString(", ")
         val days = parseDays(get(point.getString("forecast")), today())
         val hours = parseHours(get(point.getString("forecastHourly")), System.currentTimeMillis(), is24h)
-        WeatherReport(place, hours, days, point.optString("radarStation"), System.currentTimeMillis()).also { cached = key to it }
+        WeatherReport(place, hours, days, point.optString("radarStation"), System.currentTimeMillis(), lat, lon).also { cached = key to it }
     }
 
-    /** The radar's latest picture, looping over the last hour (an animated GIF). */
-    fun radarLoopUrl(station: String) = "https://radar.weather.gov/ridge/standard/${station}_loop.gif"
-    fun radarStillUrl(station: String) = "https://radar.weather.gov/ridge/standard/${station}_0.gif"
-
-    fun bytes(url: String): ByteArray {
+    fun bytes(url: String, userAgent: String = UA): ByteArray {
         val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
             connectTimeout = 10_000; readTimeout = 20_000
-            setRequestProperty("User-Agent", UA)
+            setRequestProperty("User-Agent", userAgent)
         }
         try {
             if (conn.responseCode !in 200..299) throw java.io.IOException("HTTP ${conn.responseCode} for $url")
@@ -86,6 +85,10 @@ object NwsWeather {
     }
 
     private fun get(url: String) = JSONObject(String(bytes(url), Charsets.UTF_8))
+
+    /** Metres between two positions. */
+    fun distance(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float =
+        FloatArray(1).also { Location.distanceBetween(lat1, lon1, lat2, lon2, it) }[0]
 
     private fun today(): String = Calendar.getInstance().let {
         String.format(Locale.US, "%04d-%02d-%02d", it.get(Calendar.YEAR), it.get(Calendar.MONTH) + 1, it.get(Calendar.DAY_OF_MONTH))

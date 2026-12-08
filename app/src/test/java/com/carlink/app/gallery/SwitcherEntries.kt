@@ -116,13 +116,14 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
         // Fork: the bar's clock tapped: the weather screen (sample NWS answers for Milwaukee).
         entry("bar-weather") {
             Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.TOP, temp = "31℉", bar = galleryNowPlaying, extra = { _, _, _ ->
+                // The radar sample is a real centred frame (NWS radar over OpenStreetMap), where it rained that day.
                 com.carlink.app.ui.switcher.WeatherOverlay(galleryWeather(), "3:40 PM", onClose = {}) { m ->
-                    val radar = remember {
-                        javaClass.getResourceAsStream("/weather/radar_sample.png")!!.use {
+                    val frames = remember {
+                        listOf(com.carlink.app.switcher.RadarFrame(javaClass.getResourceAsStream("/weather/radar_sample.png")!!.use {
                             android.graphics.BitmapFactory.decodeStream(it)
-                        }.asImageBitmap()
+                        }, "3:38 PM"))
                     }
-                    androidx.compose.foundation.Image(radar, null, m, contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                    com.carlink.app.ui.switcher.RadarLoop(frames, false, m)
                 }
             })
         },
