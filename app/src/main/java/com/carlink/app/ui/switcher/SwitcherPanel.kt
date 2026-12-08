@@ -934,7 +934,8 @@ fun SwitcherBar(np: NowPlaying, cover: ImageBitmap?, temp: String?, status: Swit
                 Modifier.fillMaxSize().padding(inset)
                     .then(if (lite) Modifier else Modifier.shadow(3.dp, shape, ambientColor = Color.Black, spotColor = Color.Black))
                     .background(surface, shape)
-                    .border(if (active) 2.dp else 1.dp, if (active) c.accText else c.fg.copy(alpha = 0.18f), shape)
+                    // A thin outline that stands out from the map: black by day, white by night (the driver asked).
+                    .border(if (active) 2.dp else 1.5.dp, if (active) c.accText else (if (c.dark) Color.White else Color.Black), shape)
                     .padding(start = edge, end = h * 0.16f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
