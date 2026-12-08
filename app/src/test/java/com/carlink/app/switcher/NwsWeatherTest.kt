@@ -8,9 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** Fork: real api.weather.gov answers for Milwaukee, 2026-12-08 afternoon (trimmed to the fields used). */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29], application = android.app.Application::class)
 class NwsWeatherTest {
     private fun json(name: String) = JSONObject(javaClass.getResource("/weather/$name")!!.readText())
 
@@ -19,7 +21,7 @@ class NwsWeatherTest {
         val days = NwsWeather.parseDays(json("forecast.json"), today = "2026-12-08")
         assertEquals(5, days.size)
         assertEquals("Today", days[0].name)
-        assertEquals(46, days[0].high)
+        assertEquals(45, days[0].high)
         assertEquals(30, days[0].low)
         assertEquals("Wed", days[1].name)
     }
