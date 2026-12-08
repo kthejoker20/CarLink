@@ -470,9 +470,12 @@ internal fun ScrollingText(text: String, style: androidx.compose.ui.text.TextSty
 /** The radio panel's width: wide enough for the big cover beside the song, and six presets in a row. */
 private val RADIO_PANEL_WIDTH = 880.dp
 
-/** The radio panel's sizes are the car's; a handheld scales them by its smaller touch target. */
+/** The driver asked for the open radio panel at about 60 % of the stereo's screen: everything in it 1.25× the first size. */
+private const val RADIO_SCALE = 1.25f
+
+/** The radio panel's sizes are the car's × [RADIO_SCALE]; a handheld scales them by its smaller touch target. */
 @Composable
-private fun rk(): Float = flowSizes.button / 96.dp
+private fun rk(): Float = flowSizes.button / 96.dp * RADIO_SCALE
 
 /** The signal's lit bars: green, as the driver asked, a shade deeper on the light surface. */
 @Composable
@@ -488,8 +491,8 @@ private fun ColumnScope.RadioPage(ui: SwitcherUi, np: NowPlaying, actions: Switc
     val c = flowColors
     val s = flowSizes
     // Top row.
-    Row(Modifier.fillMaxWidth().padding(bottom = s.gap), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(s.gap * 0.6f)) {
+    Row(Modifier.fillMaxWidth().padding(bottom = (s.gap * RADIO_SCALE)), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy((s.gap * RADIO_SCALE) * 0.6f)) {
         Pill(R.drawable.carlink_ic_home, stringResource(R.string.carlink_switcher_radio_open_carlink), actions::openHome, primary = true)
         if (ui.otherPhones.isNotEmpty()) {
             Pill(R.drawable.carlink_ic_sync, stringResource(R.string.carlink_home_switch_action), {
@@ -497,11 +500,11 @@ private fun ColumnScope.RadioPage(ui: SwitcherUi, np: NowPlaying, actions: Switc
             })
         }
         Spacer(Modifier.weight(1f))
-        val shape = RoundedCornerShape(s.radius)
-        Box(Modifier.size(s.button * 0.62f).clip(shape).background(c.hi, shape).border(1.dp, c.line, shape).flowFocus(shape)
+        val shape = RoundedCornerShape((s.radius * RADIO_SCALE))
+        Box(Modifier.size((s.button * RADIO_SCALE) * 0.62f).clip(shape).background(c.hi, shape).border(1.dp, c.line, shape).flowFocus(shape)
                 .clickable(role = Role.Button, onClickLabel = stringResource(R.string.carlink_switcher_radio_close), onClick = actions::dismiss),
             contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.carlink_ic_close), stringResource(R.string.carlink_switcher_radio_close), Modifier.size(s.icon), tint = c.dim)
+            Icon(painterResource(R.drawable.carlink_ic_close), stringResource(R.string.carlink_switcher_radio_close), Modifier.size((s.icon * RADIO_SCALE)), tint = c.dim)
         }
     }
     // The song.
@@ -513,7 +516,7 @@ private fun ColumnScope.RadioPage(ui: SwitcherUi, np: NowPlaying, actions: Switc
             if (cover != null) Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else Icon(painterResource(R.drawable.carlink_ic_radio), null, Modifier.size(art * 0.4f), tint = c.dim)
         }
-        Spacer(Modifier.width(s.gap * 1.3f))
+        Spacer(Modifier.width((s.gap * RADIO_SCALE) * 1.3f))
         Column(Modifier.weight(1f).fillMaxHeight()) {
             val known = np.artist.isNotBlank() && np.song.isNotBlank()
             ScrollingText(if (known) np.artist else np.headline, flowText((38 * rk()).sp).copy(fontWeight = FontWeight.ExtraBold), c.fg)
@@ -545,7 +548,7 @@ private fun ColumnScope.RadioPage(ui: SwitcherUi, np: NowPlaying, actions: Switc
     }
     // The saved stations.
     if (np.presets.isNotEmpty()) {
-        Spacer(Modifier.height(s.gap * 1.2f))
+        Spacer(Modifier.height((s.gap * RADIO_SCALE) * 1.2f))
         PresetRow(np, actions)
     }
 }
@@ -555,13 +558,13 @@ private fun ColumnScope.RadioPage(ui: SwitcherUi, np: NowPlaying, actions: Switc
 private fun Pill(icon: Int, text: String, onClick: () -> Unit, primary: Boolean = false) {
     val c = flowColors
     val s = flowSizes
-    val shape = RoundedCornerShape(s.radius * 1.4f)
-    Row(Modifier.heightIn(min = s.button * 0.62f).clip(shape)
+    val shape = RoundedCornerShape((s.radius * RADIO_SCALE) * 1.4f)
+    Row(Modifier.heightIn(min = (s.button * RADIO_SCALE) * 0.62f).clip(shape)
             .then(if (primary) Modifier.background(c.acc, shape) else Modifier.background(c.hi, shape).border(1.dp, c.line, shape))
             .flowFocus(shape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = (22.dp * rk())),
         verticalAlignment = Alignment.CenterVertically) {
         val fg = if (primary) c.onAcc else c.fg
-        Icon(painterResource(icon), null, Modifier.size(s.icon), tint = fg)
+        Icon(painterResource(icon), null, Modifier.size((s.icon * RADIO_SCALE)), tint = fg)
         Spacer(Modifier.width((10.dp * rk())))
         Text(text, style = flowText((22 * rk()).sp, FontWeight.SemiBold), color = fg, maxLines = 1)
     }
