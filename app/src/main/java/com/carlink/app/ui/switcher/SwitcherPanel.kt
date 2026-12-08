@@ -946,22 +946,25 @@ fun SwitcherBar(np: NowPlaying, cover: ImageBitmap?, temp: String?, status: Swit
                     if (cover != null) Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     else Icon(painterResource(R.drawable.carlink_ic_radio), null, Modifier.size(art * 0.5f), tint = c.dim)
                 }
-                Spacer(Modifier.width(u * 0.12f))
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(u * 0.04f)) {
-                    for (i in 1..5) {
-                        Box(Modifier.width(u * 0.075f).height(u * (0.14f + 0.075f * i)).clip(RoundedCornerShape(u * 0.02f))
-                            .background(if (i <= np.signal) signalGreen() else c.fg.copy(alpha = 0.18f)))
-                    }
-                }
                 Spacer(Modifier.width(u * 0.14f))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                     val tight = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
                     // The theme's line height is for its own sizes: set ours, or the second line is cut off.
                     ScrollingText(np.headline, tight.copy(fontSize = sp(u * 0.25f), lineHeight = sp(u * 0.3f), fontWeight = FontWeight.Bold), c.fg)
-                    if (np.subline.isNotBlank()) {
-                        Spacer(Modifier.height(u * 0.02f))
+                    // The frequency and station, with the signal small at the end of that line (the driver
+                    // asked for it there, so the bar could be shorter).
+                    Spacer(Modifier.height(u * 0.02f))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(np.subline, color = c.dim, fontSize = sp(u * 0.19f), lineHeight = sp(u * 0.23f), maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, style = tight)
+                            overflow = TextOverflow.Ellipsis, style = tight, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(u * 0.06f))
+                        val g = u * 0.36f
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(g * 0.045f)) {
+                            for (i in 1..5) {
+                                Box(Modifier.width(g * 0.08f).height(g * (0.14f + 0.075f * i)).clip(RoundedCornerShape(g * 0.02f))
+                                    .background(if (i <= np.signal) signalGreen() else c.fg.copy(alpha = 0.18f)))
+                            }
+                        }
                     }
                 }
                 if (temp != null) {

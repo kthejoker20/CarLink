@@ -138,7 +138,7 @@ data class ButtonGeometry(
         const val TOUCH_DP = 76
         const val DEFAULT_Y = 0.33f
         /** Fork: the radio bar the button becomes while OpenRadioFM plays (about 490 × 83 px on a 1024 × 600 stereo). */
-        const val BAR_WIDTH_DP = 495
+        const val BAR_WIDTH_DP = 430
         const val BAR_HEIGHT_DP = 90
     }
 }
@@ -232,8 +232,8 @@ fun panelKey(keys: Map<WheelAction, Int>, keyCode: Int): PanelKey {
 }
 
 /**
- * Fork: whether a tap [x] px from the radio bar's left edge lands on its station art or signal
- * bars (which open OpenRadioFM) rather than the text and temperature (which open the panel). The
- * art and bars end about 1.65 bar heights in (a little slack) (SwitcherBar's proportions).
+ * Fork: whether a tap [x] px from the radio bar's left edge lands on its station art
+ * (which opens OpenRadioFM) rather than the text and temperature (which open the panel). The
+ * art ends about 0.92 bar heights in (a little slack) (SwitcherBar's proportions).
  */
-fun barRadioZone(x: Float, barHeight: Int): Boolean = x < barHeight * 1.75f
+fun barRadioZone(x: Float, barHeight: Int): Boolean = x < barHeight * 1.05f

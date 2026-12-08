@@ -325,7 +325,7 @@ object SwitcherController {
     private val buttonCallbacks = object : ButtonWindow.Callbacks {
         override fun onTap(x: Float) = when {
             panel != null -> closePanel()
-            // Fork: the bar's station art and signal open OpenRadioFM; the rest opens the panel.
+            // Fork: the bar's station art opens OpenRadioFM; the rest opens the panel.
             barShown && radioLaunch() != null && barRadioZone(x, geometry().height) -> panelActions.openRadio()
             else -> openPanel(wheel = false)
         }
