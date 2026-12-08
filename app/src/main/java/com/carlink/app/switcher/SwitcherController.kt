@@ -119,8 +119,8 @@ object SwitcherController {
     /** Fork: the last station's logo from OpenRadioFM, shown at once after a restart. */
     private const val LAST_LOGO_FILE = "switcher_last_station_logo.png"
     private const val IDLE_FADE_MS = 4_000L
-    /** Fork: the driver wants the button solid (tried 80 %, did not like it), so it no longer fades when left alone. */
-    private const val IDLE_ALPHA = 1f
+    /** Fork: left alone, the button fades to 90 % solid (the driver tried 80 %: too see-through). */
+    private const val IDLE_ALPHA = 0.9f
 
     private lateinit var app: Application
     private val main = Handler(Looper.getMainLooper())
