@@ -116,9 +116,11 @@ object SwitcherController {
     private const val ACTION_NOW_PLAYING = "com.example.openradiofm.NOW_PLAYING"
     private const val ACTION_REMOTE_CONTROL = "com.example.openradiofm.REMOTE_CONTROL"
     private const val PREFS = "carlink_switcher"
+    /** Fork: the last station's logo from OpenRadioFM, shown at once after a restart. */
+    private const val LAST_LOGO_FILE = "switcher_last_station_logo.png"
     private const val IDLE_FADE_MS = 4_000L
-    /** Fork: the driver wants the button solid, so it no longer fades when left alone. */
-    private const val IDLE_ALPHA = 1f
+    /** Fork: left alone, the button fades to 80 % solid so the map shows a little through it (the driver asked). */
+    private const val IDLE_ALPHA = 0.8f
 
     private lateinit var app: Application
     private val main = Handler(Looper.getMainLooper())
@@ -452,6 +454,9 @@ object SwitcherController {
     private var stationLogoHash = 0
 
     private fun listenForNowPlaying(application: Application) {
+        // The bar comes back with the last station at once (the driver asked for the station always to be
+        // there), and OpenRadioFM is asked to say what plays now: it answers only if it already runs.
+        restoreLastStation()
         // Exported: it comes from OpenRadioFM. Harmless elsewhere; nothing else sends this action.
         ContextCompat.registerReceiver(application, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -471,10 +476,48 @@ object SwitcherController {
                 barNowPlaying = np
                 panelUi = panelUi?.copy(nowPlaying = np)
                 reshapeButton()
-                updateStationLogo(intent.getByteArrayExtra("logo"))
+                val logo = intent.getByteArrayExtra("logo")
+                updateStationLogo(logo)
                 loadCover(intent.getStringExtra("cover")?.trim().orEmpty())
+                saveLastStation(np, logo)
             }
         }, IntentFilter(ACTION_NOW_PLAYING), ContextCompat.RECEIVER_EXPORTED)
+        sendRadioControl("status")
+    }
+
+    /** Fork: the last station's key, so it is written only when the station (not the song or signal) changes. */
+    private var savedStationKey: String? = null
+
+    /** Fork: keeps the station (not the song) and its logo, for [restoreLastStation] after a restart. */
+    private fun saveLastStation(np: NowPlaying, logo: ByteArray?) {
+        val key = "${np.frequencyKhz}|${np.station}|${np.presets}|${np.playing}|${logo?.contentHashCode()}"
+        if (key == savedStationKey || np.frequency.isBlank()) return
+        savedStationKey = key
+        val presets = org.json.JSONArray().apply {
+            np.presets.forEach { put(org.json.JSONObject().put("khz", it.frequencyKhz).put("name", it.name)) }
+        }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("np_freq", np.frequency).putString("np_band", np.band).putString("np_station", np.station)
+            .putInt("np_khz", np.frequencyKhz).putBoolean("np_playing", np.playing).putString("np_presets", presets.toString())
+            .apply()
+        val file = java.io.File(app.filesDir, LAST_LOGO_FILE)
+        runCatching { if (logo != null) file.writeBytes(logo) else file.delete() }
+    }
+
+    private fun restoreLastStation() {
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val frequency = prefs.getString("np_freq", null)?.takeIf { it.isNotBlank() } ?: return
+        val presets = runCatching {
+            val a = org.json.JSONArray(prefs.getString("np_presets", "[]"))
+            (0 until a.length()).map { a.getJSONObject(it).let { o -> RadioPreset(o.optInt("khz"), o.optString("name")) } }
+        }.getOrDefault(emptyList())
+        val np = NowPlaying(frequency = frequency, band = prefs.getString("np_band", "FM") ?: "FM",
+            station = prefs.getString("np_station", "") ?: "", signal = 0, playing = prefs.getBoolean("np_playing", true),
+            frequencyKhz = prefs.getInt("np_khz", 0), presets = presets)
+        nowPlaying = np
+        barNowPlaying = np
+        val logo = runCatching { java.io.File(app.filesDir, LAST_LOGO_FILE).takeIf { it.isFile }?.readBytes() }.getOrNull()
+        updateStationLogo(logo)
     }
 
     /** Fork: OpenRadioFM's saved presets for the playing band, in slot order (none from an older OpenRadioFM). */
