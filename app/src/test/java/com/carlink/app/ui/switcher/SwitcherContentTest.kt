@@ -95,4 +95,11 @@ class SwitcherContentTest {
         assertEquals("96.1", RadioPreset(96100).label)
         assertEquals("1010", RadioPreset(1010).frequency)
     }
+
+    @Test fun aStationNamedOnlyByItsFrequencyIsNotRepeated() {
+        assertEquals("96.1", NowPlaying(frequency = "96.1", station = "96.1", artist = "A", song = "B").subline)
+        assertEquals("96.1", NowPlaying(frequency = "96.1", station = "96-1", artist = "A", song = "B").subline)
+        assertEquals("96.1  The Rock", NowPlaying(frequency = "96.1", station = "The Rock", artist = "A", song = "B").subline)
+        assertEquals("96.1", NowPlaying(frequency = "96.1", station = "96.1").headline)
+    }
 }

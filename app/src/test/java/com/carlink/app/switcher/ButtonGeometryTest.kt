@@ -130,9 +130,9 @@ class ButtonGeometryTest {
     }
 
     @Test fun barArtAndSignalAreTheRadioZone() {
-        assertTrue(barRadioZone(20f, 83))
-        assertTrue(barRadioZone(150f, 83))
-        assertFalse(barRadioZone(200f, 83))
-        assertFalse(barRadioZone(450f, 83))
+        assertTrue(barRadioZone(20f, 66))
+        assertTrue(barRadioZone(110f, 66))
+        assertFalse(barRadioZone(130f, 66))
+        assertFalse(barRadioZone(400f, 66))
     }
 }

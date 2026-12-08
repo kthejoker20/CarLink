@@ -130,6 +130,7 @@ internal object HeadUnitSignals {
                 EventLog.add("CarLink", "stereo lights: ${night?.let { if (it) "night" else "day" } ?: "no signal"}")
             }
             CarPlayHostIntegration.stereoNight = night
+            StereoLights.set(night) // fork: the floating button follows the lights too
         }
         read()
         runCatching {

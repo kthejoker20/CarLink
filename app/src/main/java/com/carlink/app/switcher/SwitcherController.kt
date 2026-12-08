@@ -21,6 +21,7 @@ import android.view.KeyEvent
 import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -841,7 +842,15 @@ object SwitcherController {
 
     @Composable
     private fun Themed(content: @Composable () -> Unit) {
-        CarLinkTheme(profile(), preferences.themeMode, preferences.interfaceScale,
+        // Fork: on a stereo that reports its headlights, Follow system follows them (as Android Auto's
+        // picture does): the stereo's Android day/night does not change with the lights.
+        val lights by com.carlink.core.connection.StereoLights.night.collectAsState()
+        val mode = preferences.themeMode.let { m ->
+            if (m == com.carlink.app.ui.theme.ThemeMode.FOLLOW_SYSTEM && lights != null)
+                (if (lights == true) com.carlink.app.ui.theme.ThemeMode.DARK else com.carlink.app.ui.theme.ThemeMode.LIGHT)
+            else m
+        }
+        CarLinkTheme(profile(), mode, preferences.interfaceScale,
             com.carlink.app.ui.theme.RenderingPolicy.lite(app, preferences.renderingMode), content)
     }
 

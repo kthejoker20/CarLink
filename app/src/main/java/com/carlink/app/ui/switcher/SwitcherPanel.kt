@@ -178,17 +178,23 @@ data class NowPlaying(
     /** The playing band's saved presets, in slot order; empty from an OpenRadioFM that does not send them. */
     val presets: List<RadioPreset> = emptyList(),
 ) {
+    /** The station's name, or "" when it is only the frequency again ("96.1", "96-1"). */
+    val stationName: String get() = station.trim().takeUnless { s ->
+        s.replace(Regex("[^0-9]"), "").let { it.isNotEmpty() && it == frequency.replace(Regex("[^0-9]"), "") } &&
+            s.none { it.isLetter() }
+    } ?: ""
+
     /** The headline line: "Artist — Song" when a song is known, else the station, else the frequency. */
     val headline: String get() = when {
         artist.isNotBlank() && song.isNotBlank() -> "$artist — $song"
         song.isNotBlank() -> song
-        station.isNotBlank() -> station
+        stationName.isNotBlank() -> stationName
         radioText.isNotBlank() -> radioText
         else -> frequency
     }
 
     /** The small line under the headline: the frequency and station (the station only when the headline is not already it). */
-    val subline: String get() = listOf(frequency, station).filter { it.isNotBlank() && it != headline }.joinToString("  ")
+    val subline: String get() = listOf(frequency, stationName).filter { it.isNotBlank() && it != headline }.joinToString("  ")
 }
 
 /** Fork: one of OpenRadioFM's saved presets: its frequency and the station's name ("" when it has none). */
@@ -512,7 +518,7 @@ private fun ColumnScope.RadioPage(ui: SwitcherUi, np: NowPlaying, actions: Switc
             val known = np.artist.isNotBlank() && np.song.isNotBlank()
             ScrollingText(if (known) np.artist else np.headline, flowText((38 * rk()).sp).copy(fontWeight = FontWeight.ExtraBold), c.fg)
             if (known) ScrollingText(np.song, flowText((30 * rk()).sp).copy(fontWeight = FontWeight.SemiBold), c.fg, Modifier.padding(top = (6.dp * rk())))
-            val station = listOf(np.frequency, np.station).filter { it.isNotBlank() && it != np.headline && (known || it != np.artist) }
+            val station = listOf(np.frequency, np.stationName).filter { it.isNotBlank() && it != np.headline && (known || it != np.artist) }
                 .joinToString(" ")
             if (station.isNotBlank()) Text(station, style = flowText((26 * rk()).sp), color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp))
@@ -913,54 +919,58 @@ fun SwitcherBar(np: NowPlaying, cover: ImageBitmap?, temp: String?, status: Swit
         val surface = if (c.dark) Color(0xFF15181D) else Color(0xFFF6F8FA)
         val lite = LocalLiteRendering.current
         BoxWithConstraints(modifier.fillMaxSize()) {
-            // A small inset inside the window, as the disc has, for the shadow and the status dot.
-            val inset = maxHeight * 0.05f
+            // A thin inset inside the window for the shadow and the status dot.
+            val inset = maxHeight * 0.03f
             val h = maxHeight - inset * 2
-            val shape = RoundedCornerShape(h * 0.32f)
+            // The text, signal and temperature keep the sizes they had on the taller bar (the driver
+            // asked for a 20 % lower bar with no gaps): u is that bar's height.
+            val u = h * 1.19f
+            val shape = RoundedCornerShape(h * 0.3f)
             val density = LocalDensity.current
             fun sp(dp: androidx.compose.ui.unit.Dp) = with(density) { dp.toSp() }
+            val art = h * 0.88f
+            val edge = (h - art) / 2
             Row(
                 Modifier.fillMaxSize().padding(inset)
                     .then(if (lite) Modifier else Modifier.shadow(3.dp, shape, ambientColor = Color.Black, spotColor = Color.Black))
                     .background(surface, shape)
                     .border(if (active) 2.dp else 1.dp, if (active) c.accText else c.fg.copy(alpha = 0.18f), shape)
-                    .padding(horizontal = h * 0.14f, vertical = h * 0.08f),
+                    .padding(start = edge, end = h * 0.16f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val art = h * 0.76f
-                Box(Modifier.size(art).clip(RoundedCornerShape(art * 0.2f)).background(c.hi), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(art).clip(RoundedCornerShape(art * 0.24f)).background(c.hi), contentAlignment = Alignment.Center) {
                     if (cover != null) Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     else Icon(painterResource(R.drawable.carlink_ic_radio), null, Modifier.size(art * 0.5f), tint = c.dim)
                 }
-                Spacer(Modifier.width(h * 0.2f))
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(h * 0.04f)) {
+                Spacer(Modifier.width(u * 0.12f))
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(u * 0.04f)) {
                     for (i in 1..5) {
-                        Box(Modifier.width(h * 0.075f).height(h * (0.14f + 0.075f * i)).clip(RoundedCornerShape(h * 0.02f))
+                        Box(Modifier.width(u * 0.075f).height(u * (0.14f + 0.075f * i)).clip(RoundedCornerShape(u * 0.02f))
                             .background(if (i <= np.signal) signalGreen() else c.fg.copy(alpha = 0.18f)))
                     }
                 }
-                Spacer(Modifier.width(h * 0.22f))
+                Spacer(Modifier.width(u * 0.14f))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                     val tight = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
                     // The theme's line height is for its own sizes: set ours, or the second line is cut off.
-                    ScrollingText(np.headline, tight.copy(fontSize = sp(h * 0.25f), lineHeight = sp(h * 0.3f), fontWeight = FontWeight.Bold), c.fg)
+                    ScrollingText(np.headline, tight.copy(fontSize = sp(u * 0.25f), lineHeight = sp(u * 0.3f), fontWeight = FontWeight.Bold), c.fg)
                     if (np.subline.isNotBlank()) {
-                        Spacer(Modifier.height(h * 0.04f))
-                        Text(np.subline, color = c.dim, fontSize = sp(h * 0.19f), lineHeight = sp(h * 0.23f), maxLines = 1,
+                        Spacer(Modifier.height(u * 0.02f))
+                        Text(np.subline, color = c.dim, fontSize = sp(u * 0.19f), lineHeight = sp(u * 0.23f), maxLines = 1,
                             overflow = TextOverflow.Ellipsis, style = tight)
                     }
                 }
                 if (temp != null) {
-                    Spacer(Modifier.width(h * 0.16f))
-                    Box(Modifier.width(1.dp).height(h * 0.5f).background(c.fg.copy(alpha = 0.14f)))
-                    Spacer(Modifier.width(h * 0.16f))
-                    Text(temp, color = c.fg, fontSize = sp(h * 0.3f), lineHeight = sp(h * 0.34f), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                    Spacer(Modifier.width(u * 0.1f))
+                    Box(Modifier.width(1.dp).height(h * 0.55f).background(c.fg.copy(alpha = 0.14f)))
+                    Spacer(Modifier.width(u * 0.1f))
+                    Text(temp, color = c.fg, fontSize = sp(u * 0.3f), lineHeight = sp(u * 0.34f), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
                         style = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false)))
                 }
             }
             // The status dot on the bar's upper right, ringed in its colour, as on the disc.
-            Box(Modifier.align(Alignment.TopEnd).size(h * 0.24f).background(surface, CircleShape), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(h * 0.16f).background(statusColor(status), CircleShape))
+            Box(Modifier.align(Alignment.TopEnd).size(u * 0.2f).background(surface, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(u * 0.13f).background(statusColor(status), CircleShape))
             }
         }
     }
