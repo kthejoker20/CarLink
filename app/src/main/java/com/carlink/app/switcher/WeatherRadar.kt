@@ -31,10 +31,10 @@ class RadarFrame(val image: Bitmap, val label: String)
  * Map tiles are kept on the stereo for 30 days (OpenStreetMap asks for that); radar frames are small.
  */
 object NwsRadar {
-    const val WIDTH = 600
-    const val HEIGHT = 680
-    /** About 80 miles across and 90 tall at Wisconsin's latitude. */
-    private const val ZOOM = 9
+    const val WIDTH = 430
+    const val HEIGHT = 490
+    /** About 235 miles across and 270 tall at Wisconsin's latitude (the driver asked for 150 more than 80). */
+    private const val ZOOM = 7
     const val FRAMES = 10
     const val STEP_MIN = 6
     private const val UA = "CarLink-weather (personal car stereo)"
@@ -129,9 +129,9 @@ object NwsRadar {
         val cx = WIDTH / 2f
         val cy = HEIGHT / 2f
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = Color.argb(70, 0, 0, 0); canvas.drawCircle(cx, cy + 2, 17f, p)
-        p.color = if (night) Color.rgb(20, 22, 26) else Color.WHITE; canvas.drawCircle(cx, cy, 16f, p)
-        p.color = Color.rgb(37, 99, 235); canvas.drawCircle(cx, cy, 11f, p)
+        p.color = Color.argb(70, 0, 0, 0); canvas.drawCircle(cx, cy + 2, 12f, p)
+        p.color = if (night) Color.rgb(20, 22, 26) else Color.WHITE; canvas.drawCircle(cx, cy, 7.5f, p)
+        p.color = Color.rgb(37, 99, 235); canvas.drawCircle(cx, cy, 7.5f, p)
         return out
     }
 }
