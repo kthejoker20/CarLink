@@ -119,8 +119,8 @@ object SwitcherController {
     /** Fork: the last station's logo from OpenRadioFM, shown at once after a restart. */
     private const val LAST_LOGO_FILE = "switcher_last_station_logo.png"
     private const val IDLE_FADE_MS = 4_000L
-    /** Fork: left alone, the button fades to 80 % solid so the map shows a little through it (the driver asked). */
-    private const val IDLE_ALPHA = 0.8f
+    /** Fork: the driver wants the button solid (tried 80 %, did not like it), so it no longer fades when left alone. */
+    private const val IDLE_ALPHA = 1f
 
     private lateinit var app: Application
     private val main = Handler(Looper.getMainLooper())
@@ -619,6 +619,7 @@ object SwitcherController {
         allPhones = repository.phones.value
         panelUi = ui.copy(otherPhones = candidates())
         val view = PanelWindow(themedContext(), windowManager, place = null, onBack = ::onBack, onClose = ::onWheelKey,
+            focusable = front.projections.isEmpty(),
             onActivity = ::restartPanelIdle, keyFor = { code -> panelKey(UnifiedSettingsStore(app).load().wheelKeys, code) }) {
             Themed {
                 val shown = panelUi ?: return@Themed
@@ -627,7 +628,6 @@ object SwitcherController {
                     buttonHeightPx = screen.height)
             }
         }
-        view.keepBarsHidden = button?.hiddenSystemBars() ?: (false to false)
         runCatching { view.show() }.onFailure {
             Log.w(TAG, "cannot add the panel", it)
             repository.stop()
@@ -847,7 +847,6 @@ object SwitcherController {
                 )
             }
         }
-        view.keepBarsHidden = button?.hiddenSystemBars() ?: (false to false)
         runCatching { view.show() }.onFailure {
             Log.w(TAG, "cannot add the switch prompt", it)
             promptRequest = null

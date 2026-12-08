@@ -96,22 +96,6 @@ internal abstract class OverlayWindow(context: Context, protected val windowMana
         if (isFocusableInTouchMode) requestFocus()
     }
 
-    /**
-     * Fork: which system bars are hidden on screen now, as seen from this window: (status, navigation).
-     * The projection hides them; the panel copies that, see [PanelWindow.keepBarsHidden].
-     */
-    fun hiddenSystemBars(): Pair<Boolean, Boolean> {
-        if (Build.VERSION.SDK_INT >= 30) {
-            val insets = rootWindowInsets ?: return false to false
-            return !insets.isVisible(android.view.WindowInsets.Type.statusBars()) to
-                !insets.isVisible(android.view.WindowInsets.Type.navigationBars())
-        }
-        @Suppress("DEPRECATION")
-        val v = windowSystemUiVisibility
-        @Suppress("DEPRECATION")
-        return (v and View.SYSTEM_UI_FLAG_FULLSCREEN != 0) to (v and View.SYSTEM_UI_FLAG_HIDE_NAVIGATION != 0)
-    }
-
     protected fun overlayParams(width: Int, height: Int, flags: Int, title: String) = WindowManager.LayoutParams(
         width, height, overlayType,
         flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -273,12 +257,20 @@ internal class PanelWindow(
     private val onClose: () -> Unit = {},
     private val onActivity: () -> Unit = {},
     private val keyFor: (Int) -> PanelKey = { PanelKey.Pass },
+    /**
+     * Fork: false over a projection. The focused window decides the stereo's bars, and on the HCN
+     * stereo a focused panel brought its top menu back over Android Auto (the driver saw it, and
+     * copying the hidden-bar flags did not help). Unfocused, the projection keeps focus and its bars;
+     * the panel still closes on an outside tap, its X or the wheel's CarLink button.
+     */
+    private val focusable: Boolean = true,
     content: @Composable () -> Unit,
 ) : OverlayWindow(context, windowManager, content) {
     override val params = overlayParams(
         if (place == null) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
         if (place == null) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT,
-        WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or (if (place != null) WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL else 0),
+        WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or (if (place != null) WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL else 0) or
+            (if (focusable) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE),
         if (place == null) "CarLink switcher panel" else "CarLink switch prompt",
     )
 
@@ -301,39 +293,9 @@ internal class PanelWindow(
         }
     }
 
-    /**
-     * Fork: the bars hidden when this opened (status, navigation). The panel takes key focus, and the
-     * focused window decides the system bars: without this the stereo's bars came back over the
-     * projection every time the panel opened (the driver saw it).
-     */
-    var keepBarsHidden: Pair<Boolean, Boolean> = false to false
-
     override fun show() {
-        applyHiddenBars()
         super.show()
-        requestFocus()
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        applyHiddenBars()
-    }
-
-    private fun applyHiddenBars() {
-        val (status, nav) = keepBarsHidden
-        if (!status && !nav) return
-        @Suppress("DEPRECATION")
-        systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-            (if (status) View.SYSTEM_UI_FLAG_FULLSCREEN else 0) or (if (nav) View.SYSTEM_UI_FLAG_HIDE_NAVIGATION else 0)
-        if (Build.VERSION.SDK_INT >= 30 && isAttachedToWindow) {
-            windowInsetsController?.let { c ->
-                c.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                var types = 0
-                if (status) types = types or android.view.WindowInsets.Type.statusBars()
-                if (nav) types = types or android.view.WindowInsets.Type.navigationBars()
-                c.hide(types)
-            }
-        }
+        if (focusable) requestFocus()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
