@@ -743,6 +743,7 @@ object SwitcherController {
         override fun radioNextPreset() = sendRadioControl("next_preset")
         override fun radioPlayPause() = sendRadioControl("toggle")
         override fun radioTune(frequencyKhz: Int) = sendRadioControl("tune", frequencyKhz)
+        override fun dismiss() = closePanel()
 
         override fun openHome() {
             closePanel()

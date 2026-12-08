@@ -24,6 +24,13 @@
     <string name="carlink_switcher_radio_pause">Pause</string>
     <string name="carlink_switcher_radio_prev_preset">Previous station</string>
     <string name="carlink_switcher_radio_next_preset">Next station</string>
+    <string name="carlink_switcher_radio_open_carlink">Open CarLink</string>
+    <string name="carlink_switcher_radio_close">Close</string>
+    <string name="carlink_switcher_radio_signal_none">No signal</string>
+    <string name="carlink_switcher_radio_signal_weak">Weak signal</string>
+    <string name="carlink_switcher_radio_signal_fair">Fair signal</string>
+    <string name="carlink_switcher_radio_signal_good">Good signal</string>
+    <string name="carlink_switcher_radio_outside">%1$s outside</string>
     <!-- Fork-only: the car's outside temperature, as the stereo's CAN box reports it (like "41℉"). -->
     <string name="carlink_switcher_outside">Outside</string>
     <!-- The CarLink tile's value: it opens CarLink's Home. -->
