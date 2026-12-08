@@ -81,4 +81,18 @@ class SwitcherContentTest {
         assertNull(buttonTemperature(""))
         assertNull(buttonTemperature(null))
     }
+
+    @Test fun barTemperatureKeepsTheUnit() {
+        assertEquals("41°F", barTemperature("41℉"))
+        assertEquals("30°F", barTemperature("30°F"))
+        assertEquals("-5°C", barTemperature("-5 ℃"))
+        assertEquals("21°", barTemperature("21"))
+        assertNull(barTemperature(null))
+    }
+
+    @Test fun presetShowsItsNameElseItsFrequency() {
+        assertEquals("The Rock", RadioPreset(96100, "The Rock").label)
+        assertEquals("96.1", RadioPreset(96100).label)
+        assertEquals("1010", RadioPreset(1010).frequency)
+    }
 }

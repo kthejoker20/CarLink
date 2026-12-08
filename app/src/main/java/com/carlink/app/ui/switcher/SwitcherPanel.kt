@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -171,6 +172,10 @@ data class NowPlaying(
     /** 0-5 bars. */
     val signal: Int = 0,
     val playing: Boolean = true,
+    /** The tuned frequency in kHz, to light its preset tile; 0 when unknown. */
+    val frequencyKhz: Int = 0,
+    /** The playing band's saved presets, in slot order; empty from an OpenRadioFM that does not send them. */
+    val presets: List<RadioPreset> = emptyList(),
 ) {
     /** The headline line: "Artist — Song" when a song is known, else the station, else the frequency. */
     val headline: String get() = when {
@@ -183,6 +188,15 @@ data class NowPlaying(
 
     /** The small line under the headline: the frequency and station (the station only when the headline is not already it). */
     val subline: String get() = listOf(frequency, station).filter { it.isNotBlank() && it != headline }.joinToString("  ")
+}
+
+/** Fork: one of OpenRadioFM's saved presets: its frequency and the station's name ("" when it has none). */
+data class RadioPreset(val frequencyKhz: Int, val name: String = "") {
+    /** "96.1" for FM, "1010" for AM (kHz below 30 MHz). */
+    val frequency: String get() =
+        if (frequencyKhz < 30_000) "$frequencyKhz" else String.format(java.util.Locale.US, "%.1f", frequencyKhz / 1000.0)
+    /** The tile's big line: the station's name, else its frequency. */
+    val label: String get() = name.ifBlank { frequency }
 }
 
 /** What the panel can do; SwitcherController implements it. */
@@ -205,6 +219,8 @@ interface SwitcherActions {
     fun radioPrevPreset() {}
     fun radioNextPreset() {}
     fun radioPlayPause() {}
+    /** Fork: a preset tile: tune OpenRadioFM to [frequencyKhz]. */
+    fun radioTune(frequencyKhz: Int) {}
     fun openHome() {}
     fun retry() {}
     fun disconnect() {}
@@ -360,11 +376,21 @@ private fun ColumnScope.SessionPage(ui: SwitcherUi, content: SwitcherContent, ac
     val link = ui.link
     val elapsed by rememberElapsedMillis(ui.connectedSince)
     val minutes = (elapsed / 60_000).toInt()
-    PanelHeader(stringResource(R.string.carlink_home_connection_title),
-        ui.connectedSince?.let { pluralStringResource(R.plurals.carlink_home_connection_minutes, minutes, minutes) })
-    KvRow(R.string.carlink_home_kv_phone, link.phoneName?.let(::isolate) ?: "", first = true)
-    KvRow(R.string.carlink_home_kv_running, link.engine?.let { engineName(it) } ?: "")
-    sessionPath(link)?.let { KvRow(R.string.carlink_home_kv_path, it) }
+    val since = ui.connectedSince?.let { pluralStringResource(R.plurals.carlink_home_connection_minutes, minutes, minutes) }
+    if (ui.nowPlaying != null) {
+        // Fork: with the radio up, the connection is one line ("Android Auto · Car hotspot   1 min"), so the radio,
+        // its presets and CarLink fit under the bar on the stereo's short screen.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = s.gap * 0.4f), verticalAlignment = Alignment.CenterVertically) {
+            Text(listOfNotNull(link.engine?.let { engineName(it) }, sessionPath(link)).joinToString(" · "), style = flowText(s.label),
+                color = flowColors.dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (since != null) Text(since, style = flowText(s.label).copy(fontFeatureSettings = "tnum"), color = flowColors.dim)
+        }
+    } else {
+        PanelHeader(stringResource(R.string.carlink_home_connection_title), since)
+        KvRow(R.string.carlink_home_kv_phone, link.phoneName?.let(::isolate) ?: "", first = true)
+        KvRow(R.string.carlink_home_kv_running, link.engine?.let { engineName(it) } ?: "")
+        sessionPath(link)?.let { KvRow(R.string.carlink_home_kv_path, it) }
+    }
     when (content.switchRow) {
         SwitchRow.NONE -> Unit
         SwitchRow.ONE -> {
@@ -386,10 +412,16 @@ private fun ColumnScope.SessionPage(ui: SwitcherUi, content: SwitcherContent, ac
         RadioNowPlaying(it, ui.nowPlayingCover, actions)
         Spacer(Modifier.height(s.gap * 0.6f))
     }
-    MiniDock(ui, actions)
-    Spacer(Modifier.height(s.gap * 0.6f))
-    FlowButton(stringResource(R.string.carlink_home_disconnect), ButtonStyle.GHOST, { actions.showPage(SwitcherPage.CONFIRM_DISCONNECT) },
-        Modifier.fillMaxWidth(), compact = true)
+    // Fork: of the dock, only CarLink itself (the driver asked for the rest to go), beside Disconnect.
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(s.gap * 0.6f),
+        verticalAlignment = Alignment.CenterVertically) {
+        Tile(Modifier.weight(1f), actions::openHome) {
+            DockCellBody(R.drawable.carlink_ic_home, stringResource(R.string.app_name),
+                stringResource(R.string.carlink_switcher_open), false, Modifier.padding(horizontal = 14.dp))
+        }
+        FlowButton(stringResource(R.string.carlink_home_disconnect), ButtonStyle.GHOST, { actions.showPage(SwitcherPage.CONFIRM_DISCONNECT) },
+            Modifier.weight(1f).fillMaxHeight(), compact = true, sidePadding = 8.dp)
+    }
 }
 
 /** "USB cable", "Wi-Fi Direct"…: the running session's own path. */
@@ -410,7 +442,6 @@ private fun phoneSub(phone: PairedPhone, ui: SwitcherUi): String {
     return "$kind · ${stringResource(if (plugged) R.string.carlink_transport_usb_cable else R.string.carlink_transport_wireless)}"
 }
 
-/** Home's dock cells, two by two: Dimmer (its levels inline), Picture size, the stereo's apps, and CarLink; then Radio when OpenRadioFM is installed (fork). */
 /**
  * Fork: the radio section at the top of the panel's dock — cover, what's playing, signal, and the
  * controls that reach OpenRadioFM while it plays under the projection. Shown only when the radio is
@@ -427,12 +458,11 @@ private fun ColumnScope.RadioNowPlaying(np: NowPlaying, cover: ImageBitmap?, act
         }
         Spacer(Modifier.width(s.gap * 0.6f))
         Column(Modifier.weight(1f)) {
-            Text(np.headline, style = flowText(s.value), color = c.fg, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ScrollingText(np.headline, flowText(s.value).copy(fontWeight = FontWeight.SemiBold), c.fg)
             if (np.subline.isNotBlank())
                 Text(np.subline, style = flowText(s.label), color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            SignalBars(np.signal, c.acc, c.line)
+            Spacer(Modifier.height(6.dp))
+            SignalBars(np.signal, s.button * 0.42f)
         }
     }
     Spacer(Modifier.height(s.gap * 0.5f))
@@ -443,13 +473,74 @@ private fun ColumnScope.RadioNowPlaying(np: NowPlaying, cover: ImageBitmap?, act
             actions::radioPlayPause, Modifier.weight(1f), primary = true)
         RadioCtl(R.drawable.carlink_ic_skip_next, R.string.carlink_switcher_radio_seek_up, actions::radioSeekUp, Modifier.weight(1f))
     }
-    Spacer(Modifier.height(s.gap * 0.4f))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(s.gap * 0.6f)) {
-        FlowButton(stringResource(R.string.carlink_switcher_radio_prev_preset), ButtonStyle.GHOST, actions::radioPrevPreset,
-            Modifier.weight(1f), compact = true)
-        FlowButton(stringResource(R.string.carlink_switcher_radio_next_preset), ButtonStyle.GHOST, actions::radioNextPreset,
-            Modifier.weight(1f), compact = true)
+    Spacer(Modifier.height(s.gap * 0.5f))
+    if (np.presets.isNotEmpty()) {
+        // The saved stations as tiles, three to a row; the tuned one lit.
+        Column(verticalArrangement = Arrangement.spacedBy(s.gap * 0.4f)) {
+            for (row in np.presets.chunked(3)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(s.gap * 0.4f)) {
+                    for (preset in row) PresetTile(preset, preset.frequencyKhz == np.frequencyKhz, { actions.radioTune(preset.frequencyKhz) },
+                        Modifier.weight(1f))
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    } else {
+        // An OpenRadioFM that does not send its presets: step through them instead.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(s.gap * 0.6f)) {
+            FlowButton(stringResource(R.string.carlink_switcher_radio_prev_preset), ButtonStyle.GHOST, actions::radioPrevPreset,
+                Modifier.weight(1f), compact = true)
+            FlowButton(stringResource(R.string.carlink_switcher_radio_next_preset), ButtonStyle.GHOST, actions::radioNextPreset,
+                Modifier.weight(1f), compact = true)
+        }
     }
+}
+
+/** Fork: one saved station: its name (or frequency) over its frequency; [current] when it is the one playing. */
+@Composable
+private fun PresetTile(preset: RadioPreset, current: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val c = flowColors
+    val s = flowSizes
+    val shape = RoundedCornerShape(s.radius)
+    Column(
+        modifier.fillMaxHeight().heightIn(min = s.button * 0.78f).clip(shape)
+            .background(if (current) c.acc else c.hi, shape)
+            .flowFocus(shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val fg = if (current) c.onAcc else c.fg
+        Text(preset.label, style = flowText(s.label).copy(fontWeight = FontWeight.SemiBold), color = fg, maxLines = 1,
+            overflow = TextOverflow.Ellipsis)
+        if (preset.name.isNotBlank())
+            Text(preset.frequency, style = flowText(s.label * 0.85f), color = if (current) c.onAcc.copy(alpha = 0.8f) else c.dim, maxLines = 1)
+    }
+}
+
+/**
+ * Fork: one line of text that, when it is too long for its room, slides slowly to its end, rests,
+ * and slides back (the driver asked for long artist and song names to scroll); a short one stays still.
+ */
+@Composable
+internal fun ScrollingText(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, modifier: Modifier = Modifier) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(text, scroll.maxValue) {
+        scroll.scrollTo(0)
+        val distance = scroll.maxValue
+        if (distance <= 0) return@LaunchedEffect
+        // About 40 px a second: readable at a glance, never a flicker.
+        val millis = (distance * 25).coerceIn(1_500, 12_000)
+        while (true) {
+            delay(2_500)
+            scroll.animateScrollTo(distance, androidx.compose.animation.core.tween(millis, easing = androidx.compose.animation.core.LinearEasing))
+            delay(2_000)
+            scroll.animateScrollTo(0, androidx.compose.animation.core.tween(millis, easing = androidx.compose.animation.core.LinearEasing))
+        }
+    }
+    Text(text, style = style, color = color, maxLines = 1, softWrap = false,
+        modifier = modifier.fillMaxWidth().horizontalScroll(scroll, enabled = false))
 }
 
 /** One round-cornered radio control button; [primary] is the accent-filled play/pause. */
@@ -458,7 +549,7 @@ private fun RadioCtl(iconRes: Int, labelRes: Int, onClick: () -> Unit, modifier:
     val c = flowColors
     val s = flowSizes
     val shape = RoundedCornerShape(s.radius)
-    Box(modifier.heightIn(min = s.button).clip(shape)
+    Box(modifier.heightIn(min = s.button * 0.78f).clip(shape)
             .background(if (primary) c.acc else c.hi, shape)
             .flowFocus(shape)
             .clickable(role = Role.Button, onClickLabel = stringResource(labelRes), onClick = onClick),
@@ -467,64 +558,15 @@ private fun RadioCtl(iconRes: Int, labelRes: Int, onClick: () -> Unit, modifier:
     }
 }
 
-/** 0-5 signal bars. */
+/** 0-5 signal bars, [tall] at the fifth: drawn as the radio bar draws them. */
 @Composable
-private fun SignalBars(level: Int, on: Color, off: Color) {
-    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+private fun SignalBars(level: Int, tall: Dp) {
+    val c = flowColors
+    val h = tall / 0.515f
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(h * 0.04f)) {
         for (i in 1..5) {
-            Box(Modifier.width(5.dp).height((5 + i * 3).dp).clip(RoundedCornerShape(1.dp)).background(if (i <= level) on else off))
-        }
-    }
-}
-
-@Composable
-private fun MiniDock(ui: SwitcherUi, actions: SwitcherActions) {
-    val s = flowSizes
-    val gap = 8.dp
-    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            Tile(Modifier.weight(1f)) {
-                Column(Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
-                    DockCellBody(R.drawable.carlink_ic_light_mode, stringResource(R.string.carlink_switcher_dimmer), null, false,
-                        Modifier.padding(horizontal = 8.dp))
-                    Spacer(Modifier.height(6.dp))
-                    // Tall enough for one line of the label at the stereo's font scale plus the option's 6 dp padding (#130).
-                    val option = maxOf(s.button * 0.5f, with(LocalDensity.current) { flowText(s.label).lineHeight.toDp() } + 12.dp)
-                    FlowSegmented((0..3).map { it to if (it == 0) stringResource(R.string.carlink_switcher_dimmer_off) else "$it" },
-                        // A fixed height: the row asks its cells for their intrinsic height, which a BoxWithConstraints cannot give.
-                        ui.dimmer, actions::setDimmer, Modifier.height(option + 8.dp), wrapBelow = 0.dp, optionHeight = option)
-                }
-            }
-            Tile(Modifier.weight(1f), { actions.showPage(SwitcherPage.SIZE) }) {
-                DockCellBody(R.drawable.carlink_ic_aspect_ratio, stringResource(R.string.carlink_switcher_picture_size),
-                    sizeValue(ui), false, Modifier.padding(horizontal = 14.dp))
-            }
-        }
-        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            Tile(Modifier.weight(1f), actions::openStereoLauncher) {
-                DockCellBody(R.drawable.carlink_ic_apps, stringResource(R.string.carlink_switcher_stereo_apps),
-                    stringResource(R.string.carlink_switcher_stereo_apps_value), false, Modifier.padding(horizontal = 14.dp))
-            }
-            Tile(Modifier.weight(1f), actions::openHome) {
-                DockCellBody(R.drawable.carlink_ic_home, stringResource(R.string.app_name),
-                    stringResource(R.string.carlink_switcher_open), false, Modifier.padding(horizontal = 14.dp))
-            }
-        }
-        if (ui.radioApp || ui.outsideTemp != null) {
-            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                if (ui.radioApp) {
-                    Tile(Modifier.weight(1f), actions::openRadio) {
-                        DockCellBody(R.drawable.carlink_ic_radio, stringResource(R.string.carlink_switcher_radio),
-                            stringResource(R.string.carlink_switcher_radio_value), false, Modifier.padding(horizontal = 14.dp))
-                    }
-                }
-                ui.outsideTemp?.let { temp ->
-                    Tile(Modifier.weight(1f)) {
-                        DockCellBody(R.drawable.carlink_ic_thermostat, stringResource(R.string.carlink_switcher_outside),
-                            temp, false, Modifier.padding(horizontal = 14.dp))
-                    }
-                }
-            }
+            Box(Modifier.width(h * 0.075f).height(h * (0.14f + 0.075f * i)).clip(RoundedCornerShape(h * 0.02f))
+                .background(if (i <= level) c.acc else c.fg.copy(alpha = 0.18f)))
         }
     }
 }
@@ -729,6 +771,20 @@ fun switcherIcon(engine: Engine?): SwitcherIcon = when (engine) {
 }
 
 /**
+ * Fork: the outside temperature as the radio bar shows it, with its unit ("41℉" → "41°F", "-5 °C" →
+ * "-5°C"; "41" → "41°"); null when [text] has no number.
+ */
+fun barTemperature(text: String?): String? {
+    val number = buttonTemperature(text) ?: return null
+    val unit = when {
+        text!!.contains('℉') || text.contains('F', ignoreCase = true) -> "F"
+        text.contains('℃') || text.contains('C', ignoreCase = true) -> "C"
+        else -> ""
+    }
+    return number + unit
+}
+
+/**
  * Fork: the outside temperature as the button shows it, the number and a degree sign ("41℉" → "41°",
  * "-5℃" → "-5°"); null when [text] has no number.
  */
@@ -831,8 +887,7 @@ fun SwitcherBar(np: NowPlaying, cover: ImageBitmap?, temp: String?, status: Swit
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                     val tight = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
                     // The theme's line height is for its own sizes: set ours, or the second line is cut off.
-                    Text(np.headline, color = c.fg, fontSize = sp(h * 0.25f), lineHeight = sp(h * 0.3f), fontWeight = FontWeight.Bold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = tight)
+                    ScrollingText(np.headline, tight.copy(fontSize = sp(h * 0.25f), lineHeight = sp(h * 0.3f), fontWeight = FontWeight.Bold), c.fg)
                     if (np.subline.isNotBlank()) {
                         Spacer(Modifier.height(h * 0.04f))
                         Text(np.subline, color = c.dim, fontSize = sp(h * 0.19f), lineHeight = sp(h * 0.23f), maxLines = 1,

@@ -118,4 +118,21 @@ class ButtonGeometryTest {
         assertTrue(isBar(460, 74))
         assertFalse(isBar(56, 56))
     }
+
+    @Test fun barRestsFlushWithTheTopOverTheStatusStrip() {
+        val insets = SafeInsets(top = 40)
+        val bar = ButtonGeometry(1024, 600, button = 460, edge = 6, rightHandDrive = false, insets = insets, height = 74, topFlush = true)
+        assertEquals(0, bar.snapClear(300, -50).y)
+        assertEquals(0, bar.fromFraction(0.5f, 0f).y)
+        // The disc still keeps clear of the strip.
+        val disc = ButtonGeometry(1024, 600, button = 56, edge = 6, rightHandDrive = false, insets = insets)
+        assertEquals(46, disc.snapClear(300, 0).y)
+    }
+
+    @Test fun barArtAndSignalAreTheRadioZone() {
+        assertTrue(barRadioZone(20f, 83))
+        assertTrue(barRadioZone(150f, 83))
+        assertFalse(barRadioZone(200f, 83))
+        assertFalse(barRadioZone(450f, 83))
+    }
 }

@@ -127,7 +127,8 @@ internal class ButtonWindow(
     content: @Composable () -> Unit,
 ) : OverlayWindow(context, windowManager, content) {
     interface Callbacks {
-        fun onTap()
+        /** [x]: where the finger went down, in px from the window's left edge (fork: the radio bar has two tap zones). */
+        fun onTap(x: Float)
         fun onTouchStart()
         fun onDrag(x: Int, y: Int): Spot
         fun onRelease(x: Int, y: Int)
@@ -142,6 +143,7 @@ internal class ButtonWindow(
     private val handler = Handler(Looper.getMainLooper())
     private var downRawX = 0f
     private var downRawY = 0f
+    private var downX = 0f
     private var startX = 0
     private var startY = 0
     private var dragging = false
@@ -182,6 +184,7 @@ internal class ButtonWindow(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downRawX = event.rawX; downRawY = event.rawY
+                downX = event.x
                 startX = params.x; startY = params.y
                 dragging = false
                 brushed = false
@@ -217,7 +220,7 @@ internal class ButtonWindow(
 
     override fun performClick(): Boolean {
         super.performClick()
-        callbacks.onTap()
+        callbacks.onTap(downX)
         return true
     }
 

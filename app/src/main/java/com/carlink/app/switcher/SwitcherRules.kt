@@ -103,11 +103,13 @@ data class ButtonGeometry(
     val insets: SafeInsets = SafeInsets(),
     /** Fork: the touch window's height; less than [button] for the wide radio bar. */
     val height: Int = button,
+    /** Fork: the radio bar may rest flush with the screen's top, over the stereo's status strip (the driver asked). */
+    val topFlush: Boolean = false,
 ) {
     val landscape: Boolean get() = screenWidth >= screenHeight
     private val minX get() = insets.left + edge
     private val maxX get() = (screenWidth - insets.right - edge - button).coerceAtLeast(minX)
-    private val minY get() = insets.top + edge
+    private val minY get() = if (topFlush) 0 else insets.top + edge
     private val maxY get() = (screenHeight - insets.bottom - edge - height).coerceAtLeast(minY)
 
     /** Where a button dropped with its top-left corner at ([x], [y]) rests: right there, or just inside the bars and edges. */
@@ -228,3 +230,10 @@ fun panelKey(keys: Map<WheelAction, Int>, keyCode: Int): PanelKey {
     if (step != 0) return PanelKey.Step(step)
     return WheelKeys.remap(keys)[keyCode]?.let { PanelKey.As(it) } ?: PanelKey.Pass
 }
+
+/**
+ * Fork: whether a tap [x] px from the radio bar's left edge lands on its station art or signal
+ * bars (which open OpenRadioFM) rather than the text and temperature (which open the panel). The
+ * art and bars end about 1.9 bar heights in (SwitcherBar's proportions).
+ */
+fun barRadioZone(x: Float, barHeight: Int): Boolean = x < barHeight * 1.9f

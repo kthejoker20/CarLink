@@ -38,6 +38,8 @@ import com.carlink.app.ui.switcher.SwitchPromptCard
 import com.carlink.app.ui.switcher.SwitcherActions
 import com.carlink.app.ui.switcher.SwitcherButton
 import com.carlink.app.ui.switcher.SwitcherBar
+import com.carlink.app.ui.switcher.RadioPreset
+import com.carlink.app.ui.switcher.barTemperature
 import com.carlink.app.ui.switcher.buttonTemperature
 import com.carlink.app.ui.switcher.SwitcherOverlay
 import com.carlink.app.ui.switcher.SwitcherPage
@@ -278,7 +280,7 @@ object SwitcherController {
                 val look = buttonLook
                 // Fork: while OpenRadioFM plays, the button is the radio bar (the driver's prototype).
                 val np = barNowPlaying
-                if (np != null) SwitcherBar(np, buttonCover, buttonTemperature(buttonTemp), look.status, look.active)
+                if (np != null) SwitcherBar(np, buttonCover, barTemperature(buttonTemp), look.status, look.active)
                 else SwitcherButton(look.engine, look.status, look.active, outsideTemp = buttonTemp, cover = buttonCover)
             }
         }
@@ -320,7 +322,12 @@ object SwitcherController {
     }
 
     private val buttonCallbacks = object : ButtonWindow.Callbacks {
-        override fun onTap() = if (panel != null) closePanel() else openPanel(wheel = false)
+        override fun onTap(x: Float) = when {
+            panel != null -> closePanel()
+            // Fork: the bar's station art and signal open OpenRadioFM; the rest opens the panel.
+            barShown && radioLaunch() != null && barRadioZone(x, geometry().height) -> panelActions.openRadio()
+            else -> openPanel(wheel = false)
+        }
         override fun onTouchStart() = wake()
         override fun onDrag(x: Int, y: Int): Spot = geometry().clampDrag(x, y)
         override fun onRelease(x: Int, y: Int) {
@@ -456,6 +463,8 @@ object SwitcherController {
                     song = intent.getStringExtra("song")?.trim().orEmpty(),
                     signal = intent.getIntExtra("signal", 0).coerceIn(0, 5),
                     playing = intent.getBooleanExtra("playing", true),
+                    frequencyKhz = intent.getIntExtra("freq_khz", 0),
+                    presets = radioPresets(intent),
                 )
                 nowPlaying = np
                 barNowPlaying = np
@@ -465,6 +474,13 @@ object SwitcherController {
                 loadCover(intent.getStringExtra("cover")?.trim().orEmpty())
             }
         }, IntentFilter(ACTION_NOW_PLAYING), ContextCompat.RECEIVER_EXPORTED)
+    }
+
+    /** Fork: OpenRadioFM's saved presets for the playing band, in slot order (none from an older OpenRadioFM). */
+    private fun radioPresets(intent: Intent): List<RadioPreset> {
+        val khz = intent.getIntArrayExtra("presets_khz") ?: return emptyList()
+        val names = intent.getStringArrayExtra("preset_names")
+        return khz.mapIndexed { i, f -> RadioPreset(f, names?.getOrNull(i)?.trim().orEmpty()) }.filter { it.frequencyKhz > 0 }
     }
 
     private fun String?.ifNullOrBlank(fallback: String) = if (this.isNullOrBlank()) fallback else this
@@ -512,9 +528,11 @@ object SwitcherController {
     }
 
     /** Fork: send a control to OpenRadioFM; it plays on under the projection, so the driver stays in the picture. */
-    private fun sendRadioControl(cmd: String) {
+    private fun sendRadioControl(cmd: String, frequencyKhz: Int = 0) {
         runCatching {
-            app.sendBroadcast(Intent(ACTION_REMOTE_CONTROL).setPackage(RADIO_PACKAGE).putExtra("cmd", cmd))
+            app.sendBroadcast(Intent(ACTION_REMOTE_CONTROL).setPackage(RADIO_PACKAGE).putExtra("cmd", cmd).apply {
+            if (frequencyKhz > 0) putExtra("freq_khz", frequencyKhz)
+        })
         }.onFailure { Log.w(TAG, "cannot send radio control $cmd", it) }
     }
 
@@ -724,6 +742,7 @@ object SwitcherController {
         override fun radioPrevPreset() = sendRadioControl("prev_preset")
         override fun radioNextPreset() = sendRadioControl("next_preset")
         override fun radioPlayPause() = sendRadioControl("toggle")
+        override fun radioTune(frequencyKhz: Int) = sendRadioControl("tune", frequencyKhz)
 
         override fun openHome() {
             closePanel()
@@ -838,7 +857,8 @@ object SwitcherController {
         val barHeight = (ButtonGeometry.BAR_HEIGHT_DP * unit).toInt()
         val isBar = bar && barWidth > barHeight
         return ButtonGeometry(width, height, button = if (isBar) barWidth else disc, edge = edge,
-            rightHandDrive = UnifiedSettingsStore(app).load().rightHandDrive, insets = insets, height = if (isBar) barHeight else disc)
+            rightHandDrive = UnifiedSettingsStore(app).load().rightHandDrive, insets = insets, height = if (isBar) barHeight else disc,
+            topFlush = isBar)
     }
 
     /** Pixels per CarLink dp, the same scale CarLinkTheme uses (car canvas: 810dp short side). */

@@ -47,7 +47,10 @@ private object GallerySwitcherActions : SwitcherActions
 
 /** Where the button sits in a frame, as a share of the free area (the device stores the same fractions). */
 private val galleryNowPlaying = com.carlink.app.ui.switcher.NowPlaying(frequency = "96.1", band = "FM", station = "The Rock",
-    artist = "Pantera", song = "Domination", signal = 4, playing = true)
+    artist = "Pantera", song = "Domination", signal = 4, playing = true, frequencyKhz = 96100,
+    presets = listOf(com.carlink.app.ui.switcher.RadioPreset(93300, "KXBX"), com.carlink.app.ui.switcher.RadioPreset(96100, "The Rock"),
+        com.carlink.app.ui.switcher.RadioPreset(98500, "Alice"), com.carlink.app.ui.switcher.RadioPreset(101900),
+        com.carlink.app.ui.switcher.RadioPreset(103500, "Hits"), com.carlink.app.ui.switcher.RadioPreset(106700, "Country")))
 
 private enum class At(val fx: Float, val fy: Float) { RIGHT(1f, 0.33f), LEFT(0f, 0.7f), RIGHT_LOW(1f, 0.6f), TOP(0.5f, 0f) }
 
@@ -206,10 +209,10 @@ private fun Scene(engine: Engine?, status: SwitcherStatus, at: At = At.RIGHT, pa
         // Fork: the radio bar, sized as the controller sizes it.
         val bw = if (bar != null) (ButtonGeometry.BAR_WIDTH_DP * unit).toInt().coerceAtMost(w - 2 * edge) else (ButtonGeometry.TOUCH_DP * unit).toInt()
         val bh = if (bar != null) (ButtonGeometry.BAR_HEIGHT_DP * unit).toInt() else bw
-        val geometry = ButtonGeometry(w, h, bw, edge, rightHandDrive = false, height = bh)
+        val geometry = ButtonGeometry(w, h, bw, edge, rightHandDrive = false, height = bh, topFlush = bar != null)
         val spot = geometry.fromFraction(at.fx, at.fy)
         Box(Modifier.offset { IntOffset(spot.x, spot.y) }.size(with(density) { geometry.button.toDp() }, with(density) { geometry.height.toDp() })) {
-            if (bar != null) com.carlink.app.ui.switcher.SwitcherBar(bar, null, com.carlink.app.ui.switcher.buttonTemperature(temp),
+            if (bar != null) com.carlink.app.ui.switcher.SwitcherBar(bar, null, com.carlink.app.ui.switcher.barTemperature(temp),
                 status, active = panel != null)
             else SwitcherButton(engine, status, active = panel != null || extra != null, outsideTemp = temp)
         }
