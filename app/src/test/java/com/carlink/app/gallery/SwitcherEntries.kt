@@ -76,6 +76,15 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
             val since = remember { minutesAgo(42) }
             Scene(Engine.CARPLAY, SwitcherStatus.OK, panel = ui(since = since))
         },
+        // Fork: OpenRadioFM is playing, so the panel shows the now-playing section above the dock.
+        entry("panel-now-playing", phone = true) {
+            val since = remember { minutesAgo(42) }
+            Scene(Engine.CARPLAY, SwitcherStatus.OK, panel = ui(since = since).copy(
+                nowPlaying = com.carlink.app.ui.switcher.NowPlaying(
+                    frequency = "102.9", band = "FM", station = "The Hog",
+                    artist = "Candlebox", song = "Far Behind", signal = 4, playing = true),
+                outsideTemp = "41℉"))
+        },
         entry("panel-left") {
             val since = remember { minutesAgo(42) }
             Scene(Engine.CARPLAY, SwitcherStatus.OK, At.LEFT, panel = ui(since = since))

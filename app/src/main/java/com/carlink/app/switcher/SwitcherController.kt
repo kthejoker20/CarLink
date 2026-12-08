@@ -31,6 +31,9 @@ import androidx.core.content.ContextCompat
 import com.carlink.app.R
 import com.carlink.app.ui.HomeActivity
 import com.carlink.app.ui.UiPreferences
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.carlink.app.ui.switcher.NowPlaying
 import com.carlink.app.ui.switcher.SwitchPromptCard
 import com.carlink.app.ui.switcher.SwitcherActions
 import com.carlink.app.ui.switcher.SwitcherButton
@@ -65,6 +68,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.min
 
 /**
@@ -98,6 +102,14 @@ object SwitcherController {
     private const val EXTRA_OUTSIDE_TEMP = "hcn.air.extra.outdoor_temp"
     private const val PREFS_FORK = "carlink_fork_extras"
     private const val KEY_OUTSIDE_TEMP = "outside_temp"
+
+    /**
+     * Fork: OpenRadioFM broadcasts what it is playing so the floating panel can show and drive it
+     * while CarPlay / Android Auto projects. The cover is a Deezer image URL; nothing here is ever
+     * sent to the phone. Controls go back the other way as [ACTION_REMOTE_CONTROL].
+     */
+    private const val ACTION_NOW_PLAYING = "com.example.openradiofm.NOW_PLAYING"
+    private const val ACTION_REMOTE_CONTROL = "com.example.openradiofm.REMOTE_CONTROL"
     private const val PREFS = "carlink_switcher"
     private const val IDLE_FADE_MS = 4_000L
     /** Fork: the driver wants the button solid, so it no longer fades when left alone. */
@@ -171,6 +183,7 @@ object SwitcherController {
             override fun onReceive(context: Context, intent: Intent) = onWheelKey()
         }, IntentFilter(ProjectionVisibility.ACTION_CONTROLS_KEY), ContextCompat.RECEIVER_NOT_EXPORTED)
         listenForOutsideTemp(application)
+        listenForNowPlaying(application)
         application.registerComponentCallbacks(object : ComponentCallbacks {
             override fun onConfigurationChanged(newConfig: Configuration) {
                 // Window metrics follow the rotation a moment later than the callback.
@@ -259,7 +272,7 @@ object SwitcherController {
         val geometry = geometry()
         val spot = restore(geometry)
         val view = ButtonWindow(themedContext(), windowManager, geometry.button, spot, buttonCallbacks) {
-            Themed { buttonLook.let { SwitcherButton(it.engine, it.status, it.active, outsideTemp = buttonTemp) } }
+            Themed { buttonLook.let { SwitcherButton(it.engine, it.status, it.active, outsideTemp = buttonTemp, cover = buttonCover) } }
         }
         view.contentDescription = app.getString(R.string.carlink_switcher_bubble)
         runCatching { view.show() }.onFailure {
@@ -389,6 +402,72 @@ object SwitcherController {
         }, IntentFilter(ACTION_OUTSIDE_TEMP), ContextCompat.RECEIVER_EXPORTED)
     }
 
+    /** Fork: what OpenRadioFM last said it is playing, and its cover once loaded. */
+    private var nowPlaying: NowPlaying? = null
+    private var nowPlayingCover by mutableStateOf<ImageBitmap?>(null)
+    /** The cover on the button; its own state so a new reading redraws the button without waking it. */
+    private var buttonCover by mutableStateOf<ImageBitmap?>(null)
+    private var coverUrlLoaded: String? = null
+
+    private fun listenForNowPlaying(application: Application) {
+        // Exported: it comes from OpenRadioFM. Harmless elsewhere; nothing else sends this action.
+        ContextCompat.registerReceiver(application, object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val np = NowPlaying(
+                    frequency = intent.getStringExtra("freq")?.trim().orEmpty(),
+                    band = intent.getStringExtra("band")?.trim().ifNullOrBlank("FM"),
+                    station = intent.getStringExtra("station")?.trim().orEmpty(),
+                    radioText = intent.getStringExtra("rt")?.trim().orEmpty(),
+                    artist = intent.getStringExtra("artist")?.trim().orEmpty(),
+                    song = intent.getStringExtra("song")?.trim().orEmpty(),
+                    signal = intent.getIntExtra("signal", 0).coerceIn(0, 5),
+                    playing = intent.getBooleanExtra("playing", true),
+                )
+                nowPlaying = np
+                panelUi = panelUi?.copy(nowPlaying = np)
+                loadCover(intent.getStringExtra("cover")?.trim().orEmpty())
+            }
+        }, IntentFilter(ACTION_NOW_PLAYING), ContextCompat.RECEIVER_EXPORTED)
+    }
+
+    private fun String?.ifNullOrBlank(fallback: String) = if (this.isNullOrBlank()) fallback else this
+
+    /** Loads the Deezer cover URL off the main thread (once per URL) and shows it on the button and panel. */
+    private fun loadCover(url: String) {
+        if (url.isEmpty()) {
+            coverUrlLoaded = null
+            nowPlayingCover = null
+            buttonCover = null
+            panelUi = panelUi?.copy(nowPlayingCover = null)
+            return
+        }
+        if (url == coverUrlLoaded) return
+        coverUrlLoaded = url
+        scope.launch {
+            val bitmap = withContext(Dispatchers.IO) {
+                runCatching {
+                    val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 8_000; readTimeout = 8_000
+                    }
+                    conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+                }.getOrNull()
+            }
+            // A newer reading may have replaced this URL while it loaded.
+            if (url != coverUrlLoaded) return@launch
+            val image = bitmap?.asImageBitmap()
+            nowPlayingCover = image
+            buttonCover = image
+            panelUi = panelUi?.copy(nowPlayingCover = image)
+        }
+    }
+
+    /** Fork: send a control to OpenRadioFM; it plays on under the projection, so the driver stays in the picture. */
+    private fun sendRadioControl(cmd: String) {
+        runCatching {
+            app.sendBroadcast(Intent(ACTION_REMOTE_CONTROL).setPackage(RADIO_PACKAGE).putExtra("cmd", cmd))
+        }.onFailure { Log.w(TAG, "cannot send radio control $cmd", it) }
+    }
+
     /** Fork: OpenRadioFM's launch intent, or null when it isn't installed. */
     private fun radioLaunch(): Intent? = runCatching { app.packageManager.getLaunchIntentForPackage(RADIO_PACKAGE) }.getOrNull()
 
@@ -412,6 +491,8 @@ object SwitcherController {
             wheel = wheel,
             radioApp = radioLaunch() != null,
             outsideTemp = outsideTemp,
+            nowPlaying = nowPlaying,
+            nowPlayingCover = nowPlayingCover,
         )
     }
 
@@ -586,6 +667,12 @@ object SwitcherController {
             runCatching { app.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 .onFailure { Log.w(TAG, "cannot open the radio", it) }
         }
+
+        override fun radioSeekDown() = sendRadioControl("seek_down")
+        override fun radioSeekUp() = sendRadioControl("seek_up")
+        override fun radioPrevPreset() = sendRadioControl("prev_preset")
+        override fun radioNextPreset() = sendRadioControl("next_preset")
+        override fun radioPlayPause() = sendRadioControl("toggle")
 
         override fun openHome() {
             closePanel()

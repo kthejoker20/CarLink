@@ -5,6 +5,7 @@ CarLink's releases, newest first. Versions follow `major.minor.patch`; each one 
 is what the in-app update popup shows.
 
 ## [Unreleased]
+- While CarPlay or Android Auto is projecting and OpenRadioFM is playing, the floating button's panel shows what's on the radio (cover art, song, station and signal) with seek, play/pause and previous/next station buttons, and the button itself shows the cover art.
 - HCN stereos: when the screen's day and night brightness levels are equal, the headlights can't switch day and night, so CarLink moves the screen one step to set them apart (needs "Modify system settings", asked for once).
 - The floating button's panel has a Radio tile when OpenRadioFM is installed: one tap opens the radio, and the stereo's CarLink icon brings Android Auto or CarPlay back.
 - On HCN stereos the floating button's panel shows the car's outside temperature once the stereo reports it.

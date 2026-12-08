@@ -1,7 +1,12 @@
 package com.carlink.app.ui.switcher
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -146,7 +151,39 @@ data class SwitcherUi(
     val radioApp: Boolean = false,
     /** Fork: the car's outside temperature from the stereo's CAN box (like "41℉"); null before the first reading. */
     val outsideTemp: String? = null,
+    /** Fork: what OpenRadioFM is playing right now (station, song, signal), broadcast to the panel; null when it is not. */
+    val nowPlaying: NowPlaying? = null,
+    /** Fork: the song's cover art, loaded from the Deezer URL OpenRadioFM sent; null until it arrives. */
+    val nowPlayingCover: ImageBitmap? = null,
 )
+
+/**
+ * Fork: a snapshot of what OpenRadioFM is playing, for the floating panel's radio section. The
+ * cover is carried separately ([SwitcherUi.nowPlayingCover]) because it loads from a URL.
+ */
+data class NowPlaying(
+    val frequency: String = "",
+    val band: String = "FM",
+    val station: String = "",
+    val radioText: String = "",
+    val artist: String = "",
+    val song: String = "",
+    /** 0-5 bars. */
+    val signal: Int = 0,
+    val playing: Boolean = true,
+) {
+    /** The headline line: "Artist — Song" when a song is known, else the station, else the frequency. */
+    val headline: String get() = when {
+        artist.isNotBlank() && song.isNotBlank() -> "$artist — $song"
+        song.isNotBlank() -> song
+        station.isNotBlank() -> station
+        radioText.isNotBlank() -> radioText
+        else -> frequency
+    }
+
+    /** The small line under the headline: the frequency and station. */
+    val subline: String get() = listOf(frequency, station).filter { it.isNotBlank() }.joinToString("  ")
+}
 
 /** What the panel can do; SwitcherController implements it. */
 interface SwitcherActions {
@@ -162,6 +199,12 @@ interface SwitcherActions {
     fun openStereoLauncher() {}
     /** Fork: opens OpenRadioFM; the stereo's CarLink icon brings the picture back. */
     fun openRadio() {}
+    /** Fork: radio controls sent to OpenRadioFM while it plays under the projection. */
+    fun radioSeekDown() {}
+    fun radioSeekUp() {}
+    fun radioPrevPreset() {}
+    fun radioNextPreset() {}
+    fun radioPlayPause() {}
     fun openHome() {}
     fun retry() {}
     fun disconnect() {}
@@ -329,6 +372,10 @@ private fun ColumnScope.SessionPage(ui: SwitcherUi, content: SwitcherContent, ac
     Spacer(Modifier.height(s.gap * 0.5f))
     Hairline()
     Spacer(Modifier.height(s.gap * 0.6f))
+    ui.nowPlaying?.let {
+        RadioNowPlaying(it, ui.nowPlayingCover, actions)
+        Spacer(Modifier.height(s.gap * 0.6f))
+    }
     MiniDock(ui, actions)
     Spacer(Modifier.height(s.gap * 0.6f))
     FlowButton(stringResource(R.string.carlink_home_disconnect), ButtonStyle.GHOST, { actions.showPage(SwitcherPage.CONFIRM_DISCONNECT) },
@@ -354,6 +401,72 @@ private fun phoneSub(phone: PairedPhone, ui: SwitcherUi): String {
 }
 
 /** Home's dock cells, two by two: Dimmer (its levels inline), Picture size, the stereo's apps, and CarLink; then Radio when OpenRadioFM is installed (fork). */
+/**
+ * Fork: the radio section at the top of the panel's dock — cover, what's playing, signal, and the
+ * controls that reach OpenRadioFM while it plays under the projection. Shown only when the radio is
+ * broadcasting now-playing (so it is absent when OpenRadioFM is not installed or not playing).
+ */
+@Composable
+private fun ColumnScope.RadioNowPlaying(np: NowPlaying, cover: ImageBitmap?, actions: SwitcherActions) {
+    val c = flowColors
+    val s = flowSizes
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(s.button).clip(RoundedCornerShape(s.radius * 0.8f)).background(c.hi), contentAlignment = Alignment.Center) {
+            if (cover != null) Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else Icon(painterResource(R.drawable.carlink_ic_radio), null, Modifier.size(s.icon), tint = c.dim)
+        }
+        Spacer(Modifier.width(s.gap * 0.6f))
+        Column(Modifier.weight(1f)) {
+            Text(np.headline, style = flowText(s.value), color = c.fg, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (np.subline.isNotBlank())
+                Text(np.subline, style = flowText(s.label), color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(4.dp))
+            SignalBars(np.signal, c.acc, c.line)
+        }
+    }
+    Spacer(Modifier.height(s.gap * 0.5f))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(s.gap * 0.6f), verticalAlignment = Alignment.CenterVertically) {
+        RadioCtl(R.drawable.carlink_ic_skip_previous, R.string.carlink_switcher_radio_seek_down, actions::radioSeekDown, Modifier.weight(1f))
+        RadioCtl(if (np.playing) R.drawable.carlink_ic_pause_circle else R.drawable.carlink_ic_play_arrow,
+            if (np.playing) R.string.carlink_switcher_radio_pause else R.string.carlink_switcher_radio_play,
+            actions::radioPlayPause, Modifier.weight(1f), primary = true)
+        RadioCtl(R.drawable.carlink_ic_skip_next, R.string.carlink_switcher_radio_seek_up, actions::radioSeekUp, Modifier.weight(1f))
+    }
+    Spacer(Modifier.height(s.gap * 0.4f))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(s.gap * 0.6f)) {
+        FlowButton(stringResource(R.string.carlink_switcher_radio_prev_preset), ButtonStyle.GHOST, actions::radioPrevPreset,
+            Modifier.weight(1f), compact = true)
+        FlowButton(stringResource(R.string.carlink_switcher_radio_next_preset), ButtonStyle.GHOST, actions::radioNextPreset,
+            Modifier.weight(1f), compact = true)
+    }
+}
+
+/** One round-cornered radio control button; [primary] is the accent-filled play/pause. */
+@Composable
+private fun RadioCtl(iconRes: Int, labelRes: Int, onClick: () -> Unit, modifier: Modifier, primary: Boolean = false) {
+    val c = flowColors
+    val s = flowSizes
+    val shape = RoundedCornerShape(s.radius)
+    Box(modifier.heightIn(min = s.button).clip(shape)
+            .background(if (primary) c.acc else c.hi, shape)
+            .flowFocus(shape)
+            .clickable(role = Role.Button, onClickLabel = stringResource(labelRes), onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Icon(painterResource(iconRes), stringResource(labelRes), Modifier.size(s.icon), tint = if (primary) c.onAcc else c.fg)
+    }
+}
+
+/** 0-5 signal bars. */
+@Composable
+private fun SignalBars(level: Int, on: Color, off: Color) {
+    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        for (i in 1..5) {
+            Box(Modifier.width(5.dp).height((5 + i * 3).dp).clip(RoundedCornerShape(1.dp)).background(if (i <= level) on else off))
+        }
+    }
+}
+
 @Composable
 private fun MiniDock(ui: SwitcherUi, actions: SwitcherActions) {
     val s = flowSizes
@@ -619,7 +732,7 @@ fun buttonTemperature(text: String?): String? =
  * with the temperature in it (the driver asked for it on the MT8163 stereo).
  */
 @Composable
-fun SwitcherButton(engine: Engine?, status: SwitcherStatus, active: Boolean, modifier: Modifier = Modifier, outsideTemp: String? = null) {
+fun SwitcherButton(engine: Engine?, status: SwitcherStatus, active: Boolean, modifier: Modifier = Modifier, outsideTemp: String? = null, cover: ImageBitmap? = null) {
     FlowMaterial {
         val c = flowColors
         // Fork: solid, not see-through (the driver asked for it on the MT8163 stereo).
@@ -637,7 +750,12 @@ fun SwitcherButton(engine: Engine?, status: SwitcherStatus, active: Boolean, mod
             ) {
                 val icon = switcherIcon(engine)
                 val temp = if (engine == Engine.ANDROID_AUTO) buttonTemperature(outsideTemp) else null
-                if (temp != null) {
+                if (cover != null) {
+                    // Fork: the song's cover art, so the driver sees the radio at a glance.
+                    val box = size * 0.72f
+                    Image(cover, null, Modifier.size(box).clip(RoundedCornerShape(size * 0.14f)), contentScale = ContentScale.Crop)
+                }
+                else if (temp != null) {
                     // An open square, as large as fits in the disc, with the temperature centred in it.
                     val box = size * 0.66f
                     Box(Modifier.size(box).border(size * 0.035f, c.fg, RoundedCornerShape(size * 0.08f)), contentAlignment = Alignment.Center) {
