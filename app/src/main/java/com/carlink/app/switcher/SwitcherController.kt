@@ -555,7 +555,7 @@ object SwitcherController {
         radarZoom = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("weather_radar_zoom", NwsRadar.ZOOM_DEFAULT)
             .coerceIn(NwsRadar.ZOOM_OUT_MOST, NwsRadar.ZOOM_IN_MOST)
         val view = PanelWindow(themedContext(), windowManager, place = null, onBack = ::closeWeather, onClose = ::closeWeather,
-            focusable = front.projections.isEmpty()) {
+            onActivity = ::restartWeatherIdle, focusable = front.projections.isEmpty()) {
             Themed {
                 val lat = if (radarLat != 0.0) radarLat else (weatherUi as? WeatherUi.Ready)?.report?.lat ?: 43.0
                 val zoom = com.carlink.app.ui.switcher.RadarZoom(
@@ -572,6 +572,7 @@ object SwitcherController {
             return
         }
         weather = view
+        restartWeatherIdle()
         // Where the car is now: the forecast catches up if it moved ~10 miles since, and the radar centres on it.
         if (weatherJob?.isActive != true) weatherJob = scope.launch {
             val where = NwsWeather.location(app)
@@ -595,7 +596,16 @@ object SwitcherController {
         }
     }
 
+    /** Fork: the weather screen closes itself 20 seconds after the last touch (the driver asked). */
+    private val weatherIdle = Runnable { closeWeather() }
+
+    private fun restartWeatherIdle() {
+        main.removeCallbacks(weatherIdle)
+        if (weather != null) main.postDelayed(weatherIdle, 20_000L)
+    }
+
     private fun closeWeather() {
+        main.removeCallbacks(weatherIdle)
         val view = weather ?: return
         weather = null
         view.remove()
