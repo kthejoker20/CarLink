@@ -60,4 +60,14 @@
     <string name="carlink_switcher_phone_fallback">the new phone</string>
     <string name="carlink_switcher_dimmer">Dimmer</string>
     <string name="carlink_switcher_dimmer_off">Off</string>
+    <!-- Fork: the weather screen behind the radio bar's clock (National Weather Service). -->
+    <string name="carlink_weather_title">Weather</string>
+    <string name="carlink_weather_updated">Updated %1$s</string>
+    <string name="carlink_weather_hourly">Next 24 hours</string>
+    <string name="carlink_weather_daily">5-day forecast</string>
+    <string name="carlink_weather_locating">Finding where the car is…</string>
+    <string name="carlink_weather_loading">Getting the forecast…</string>
+    <string name="carlink_weather_no_location">No GPS position yet. Try again in a minute.</string>
+    <string name="carlink_weather_failed">Can\'t reach the National Weather Service. Check the internet connection.</string>
+    <string name="carlink_weather_radar_loading">Loading radar…</string>
 </resources>

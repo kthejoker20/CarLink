@@ -43,6 +43,7 @@ import com.carlink.app.ui.switcher.RadioPreset
 import com.carlink.app.ui.switcher.barTemperature
 import com.carlink.app.ui.switcher.buttonTemperature
 import com.carlink.app.ui.switcher.SwitcherOverlay
+import com.carlink.app.ui.switcher.WeatherOverlay
 import com.carlink.app.ui.switcher.SwitcherPage
 import com.carlink.app.ui.switcher.SwitcherStatus
 import com.carlink.app.ui.switcher.SwitcherUi
@@ -73,6 +74,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.min
 
@@ -191,6 +193,7 @@ object SwitcherController {
         }, IntentFilter(ProjectionVisibility.ACTION_CONTROLS_KEY), ContextCompat.RECEIVER_NOT_EXPORTED)
         listenForOutsideTemp(application)
         listenForNowPlaying(application)
+        startWeatherRefresh()
         application.registerComponentCallbacks(object : ComponentCallbacks {
             override fun onConfigurationChanged(newConfig: Configuration) {
                 // Window metrics follow the rotation a moment later than the callback.
@@ -319,6 +322,7 @@ object SwitcherController {
     }
 
     private fun removeButton() {
+        closeWeather()
         main.removeCallbacks(fade)
         button?.remove()
         button = null
@@ -326,7 +330,10 @@ object SwitcherController {
 
     private val buttonCallbacks = object : ButtonWindow.Callbacks {
         override fun onTap(x: Float) = when {
+            weather != null -> closeWeather()
             panel != null -> closePanel()
+            // Fork: the bar's temperature and clock open the weather (the driver asked).
+            barShown && geometry().let { barWeatherZone(x, it.button, it.height) } -> openWeather()
             // Fork: the bar's station art opens OpenRadioFM; the rest opens the panel.
             barShown && radioLaunch() != null && barRadioZone(x, geometry().height) -> panelActions.openRadio()
             else -> openPanel(wheel = false)
@@ -391,6 +398,7 @@ object SwitcherController {
     private fun onWheelKey() {
         if (!installed || !wheelGate.accept(SystemClock.uptimeMillis())) return
         when {
+            weather != null -> closeWeather()
             panel != null -> closePanel()
             prompt != null -> Unit
             else -> openPanel(wheel = true)
@@ -483,6 +491,114 @@ object SwitcherController {
             }
         }, IntentFilter(ACTION_NOW_PLAYING), ContextCompat.RECEIVER_EXPORTED)
         sendRadioControl("status")
+    }
+
+    // --- Fork: the weather screen behind the bar's clock (National Weather Service, no key).
+
+    private var weather: PanelWindow? = null
+    private var weatherUi by mutableStateOf<WeatherUi>(WeatherUi.Locating)
+    private var weatherUpdated by mutableStateOf<String?>(null)
+    private var radar by mutableStateOf<android.graphics.drawable.Drawable?>(null)
+    private var radarFor: String? = null
+    private var radarAt = 0L
+    private var weatherJob: kotlinx.coroutines.Job? = null
+
+    /** A forecast at start, then every 30 minutes (5 after a failure): kind to the Weather Service, never stale. */
+    private fun startWeatherRefresh() {
+        scope.launch {
+            while (true) {
+                val ok = refreshWeather()
+                delay(if (ok) NwsWeather.FRESH_MS else 5 * 60_000L)
+            }
+        }
+    }
+
+    private suspend fun refreshWeather(): Boolean {
+        if (weatherUi !is WeatherUi.Ready) weatherUi = WeatherUi.Locating
+        val where = NwsWeather.location(app)
+        if (where == null) {
+            if (weatherUi !is WeatherUi.Ready) weatherUi = WeatherUi.NoLocation
+            return false
+        }
+        if (weatherUi !is WeatherUi.Ready) weatherUi = WeatherUi.Loading
+        return runCatching { NwsWeather.report(where.latitude, where.longitude, android.text.format.DateFormat.is24HourFormat(app)) }
+            .fold({ report ->
+                weatherUi = WeatherUi.Ready(report)
+                weatherUpdated = android.text.format.DateFormat.getTimeFormat(app).format(java.util.Date(report.fetchedAt))
+                if (weather != null) loadRadar(report.radarStation)
+                true
+            }, {
+                Log.w(TAG, "weather: ${it.message}")
+                if (weatherUi !is WeatherUi.Ready) weatherUi = WeatherUi.Failed
+                false
+            })
+    }
+
+    private fun openWeather() {
+        if (weather != null) return
+        val view = PanelWindow(themedContext(), windowManager, place = null, onBack = ::closeWeather, onClose = ::closeWeather,
+            focusable = front.projections.isEmpty()) {
+            Themed {
+                WeatherOverlay(weatherUi, weatherUpdated, onClose = ::closeWeather) { modifier ->
+                    val image = radar
+                    if (image == null) {
+                        androidx.compose.material3.Text(androidx.compose.ui.res.stringResource(R.string.carlink_weather_radar_loading),
+                            color = com.carlink.app.ui.flow.flowColors.dim)
+                    } else {
+                        androidx.compose.ui.viewinterop.AndroidView({ android.widget.ImageView(it).apply {
+                            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                        } }, modifier, update = {
+                            it.setImageDrawable(image)
+                            (image as? android.graphics.drawable.Animatable)?.start()
+                        })
+                    }
+                }
+            }
+        }
+        runCatching { view.show() }.onFailure {
+            Log.w(TAG, "cannot add the weather", it)
+            return
+        }
+        weather = view
+        val ready = weatherUi as? WeatherUi.Ready
+        if (ready == null || System.currentTimeMillis() - ready.report.fetchedAt >= NwsWeather.FRESH_MS) {
+            if (weatherJob?.isActive != true) weatherJob = scope.launch { refreshWeather() }
+        } else {
+            loadRadar(ready.report.radarStation)
+        }
+    }
+
+    private fun closeWeather() {
+        val view = weather ?: return
+        weather = null
+        view.remove()
+        (radar as? android.graphics.drawable.Animatable)?.stop()
+    }
+
+    /** The radar's last hour, looping (a still before Android 9); fetched only while the screen is open, reused for 5 minutes. */
+    private fun loadRadar(station: String) {
+        if (station.isBlank()) return
+        if (station == radarFor && System.currentTimeMillis() - radarAt < 5 * 60_000L && radar != null) return
+        radarFor = station
+        radarAt = System.currentTimeMillis()
+        scope.launch {
+            val image = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (android.os.Build.VERSION.SDK_INT >= 28) {
+                        val bytes = NwsWeather.bytes(NwsWeather.radarLoopUrl(station))
+                        android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes)))
+                    } else {
+                        val bytes = NwsWeather.bytes(NwsWeather.radarStillUrl(station))
+                        android.graphics.drawable.BitmapDrawable(app.resources, android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                    }
+                }.onFailure { Log.w(TAG, "radar: ${it.message}") }.getOrNull()
+            }
+            if (image == null) radarAt = 0L
+            else {
+                (radar as? android.graphics.drawable.Animatable)?.stop()
+                radar = image
+            }
+        }
     }
 
     /** Fork: the last station's key, so it is written only when the station (not the song or signal) changes. */

@@ -1,0 +1,160 @@
+package com.carlink.app.ui.switcher
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.carlink.app.R
+import com.carlink.app.switcher.DayCast
+import com.carlink.app.switcher.HourCast
+import com.carlink.app.switcher.WeatherUi
+import com.carlink.app.ui.flow.flowColors
+import com.carlink.app.ui.flow.flowSizes
+import com.carlink.app.ui.flow.flowText
+
+/**
+ * Fork: the weather screen behind the bar's clock (the driver asked): almost the whole screen, the
+ * radar on the left, the next 24 hours and five days on the right. [radar] draws the radar picture
+ * (an animated image on the stereo; a still in the gallery). A tap outside the card closes it.
+ */
+@Composable
+fun WeatherOverlay(ui: WeatherUi, updated: String?, onClose: () -> Unit, radar: @Composable (Modifier) -> Unit) {
+    val c = flowColors
+    val k = flowSizes.button / 96.dp
+    val noRipple = remember { MutableInteractionSource() }
+    Box(Modifier.fillMaxSize().clickable(noRipple, indication = null, onClick = onClose).padding(horizontal = 24.dp * k, vertical = 18.dp * k),
+        contentAlignment = Alignment.Center) {
+        val shape = RoundedCornerShape(28.dp * k)
+        Column(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} }.clip(shape).background(c.panel, shape)
+                .border(1.dp, c.line, shape).padding(20.dp * k)) {
+            // Title row.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val place = (ui as? WeatherUi.Ready)?.report?.place.orEmpty()
+                Text(stringResource(R.string.carlink_weather_title) + if (place.isNotBlank()) " · $place" else "",
+                    style = flowText((30 * k).sp, FontWeight.Bold), color = c.fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                if (updated != null) Text(stringResource(R.string.carlink_weather_updated, updated), style = flowText((18 * k).sp), color = c.dim,
+                    modifier = Modifier.padding(horizontal = 16.dp * k))
+                val x = RoundedCornerShape(16.dp * k)
+                Box(Modifier.size(60.dp * k).clip(x).background(c.hi, x).border(1.dp, c.line, x)
+                        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.carlink_switcher_radio_close), onClick = onClose),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.carlink_ic_close), stringResource(R.string.carlink_switcher_radio_close),
+                        Modifier.size(30.dp * k), tint = c.dim)
+                }
+            }
+            Spacer(Modifier.height(14.dp * k))
+            when (ui) {
+                is WeatherUi.Ready -> Row(Modifier.fillMaxSize()) {
+                    // Radar.
+                    val r = RoundedCornerShape(20.dp * k)
+                    Box(Modifier.weight(0.44f).fillMaxHeight().clip(r).background(c.hi, r).border(1.dp, c.line, r),
+                        contentAlignment = Alignment.Center) { radar(Modifier.fillMaxSize()) }
+                    Spacer(Modifier.width(20.dp * k))
+                    Column(Modifier.weight(0.56f).fillMaxHeight()) {
+                        Label(stringResource(R.string.carlink_weather_hourly), k)
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp * k)) {
+                            ui.report.hours.forEach { HourTile(it, k) }
+                        }
+                        Spacer(Modifier.height(16.dp * k))
+                        Label(stringResource(R.string.carlink_weather_daily), k)
+                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp * k)) {
+                            ui.report.days.forEach { DayRow(it, k) }
+                        }
+                    }
+                }
+                else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(stringResource(when (ui) {
+                        WeatherUi.Locating -> R.string.carlink_weather_locating
+                        WeatherUi.NoLocation -> R.string.carlink_weather_no_location
+                        WeatherUi.Failed -> R.string.carlink_weather_failed
+                        else -> R.string.carlink_weather_loading
+                    }), style = flowText((26 * k).sp), color = c.dim)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String, k: Float) =
+    Text(text.uppercase(), style = flowText((16 * k).sp, FontWeight.SemiBold, tracking = 1.sp), color = flowColors.dim,
+        modifier = Modifier.padding(bottom = 8.dp * k))
+
+@Composable
+private fun HourTile(h: HourCast, k: Float) {
+    val c = flowColors
+    val shape = RoundedCornerShape(16.dp * k)
+    Column(Modifier.width(92.dp * k).clip(shape).background(c.hi, shape).border(1.dp, c.line, shape).padding(vertical = 10.dp * k),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(h.time, style = flowText((17 * k).sp), color = c.dim, maxLines = 1)
+        Text(weatherEmoji(h.short, h.isDay), style = flowText((34 * k).sp), maxLines = 1, modifier = Modifier.padding(vertical = 2.dp * k))
+        Text("${h.temp}°", style = flowText((26 * k).sp, FontWeight.Bold), color = c.fg, maxLines = 1)
+        Text(h.precip?.takeIf { it > 0 }?.let { "💧$it%" } ?: " ", style = flowText((15 * k).sp), color = c.dim, maxLines = 1)
+    }
+}
+
+@Composable
+private fun DayRow(d: DayCast, k: Float) {
+    val c = flowColors
+    val shape = RoundedCornerShape(16.dp * k)
+    Row(Modifier.fillMaxWidth().clip(shape).background(c.hi, shape).border(1.dp, c.line, shape).padding(horizontal = 16.dp * k, vertical = 8.dp * k),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(d.name, style = flowText((22 * k).sp, FontWeight.SemiBold), color = c.fg, maxLines = 1, modifier = Modifier.width(96.dp * k))
+        Text(weatherEmoji(d.short, d.high != null), style = flowText((30 * k).sp), maxLines = 1, modifier = Modifier.width(52.dp * k))
+        Text(d.short, style = flowText((18 * k).sp), color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(d.precip?.takeIf { it > 0 }?.let { "💧$it%" } ?: "", style = flowText((17 * k).sp), color = c.dim, maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp * k))
+        Text(d.high?.let { "$it°" } ?: "", style = flowText((24 * k).sp, FontWeight.Bold), color = c.fg, maxLines = 1)
+        Text(d.low?.let { " / $it°" } ?: "", style = flowText((22 * k).sp), color = c.dim, maxLines = 1)
+    }
+}
+
+/** A picture for an NWS short forecast ("Chance Rain Showers", "Mostly Sunny"); the moon for clear nights. */
+fun weatherEmoji(short: String, day: Boolean): String {
+    val s = short.lowercase()
+    return when {
+        "thunder" in s || "t-storm" in s -> "⛈️"
+        "snow" in s || "flurr" in s || "sleet" in s || "blizzard" in s || "wintry" in s || "freezing" in s -> "🌨️"
+        "rain" in s || "shower" in s || "drizzle" in s -> "🌧️"
+        "fog" in s || "haze" in s || "smoke" in s || "mist" in s -> "🌫️"
+        "partly" in s || "mostly sunny" in s || "mostly clear" in s -> if (day) "⛅" else "☁️"
+        "cloud" in s || "overcast" in s -> "☁️"
+        "wind" in s || "breezy" in s || "blustery" in s -> "💨"
+        "sunny" in s || "clear" in s || "fair" in s -> if (day) "☀️" else "🌙"
+        else -> if (day) "🌤️" else "🌙"
+    }
+}
+

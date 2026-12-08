@@ -1,6 +1,7 @@
 package com.carlink.app.gallery
 
 import android.os.SystemClock
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -59,6 +60,15 @@ private enum class At(val fx: Float, val fy: Float) { RIGHT(1f, 0.33f), LEFT(0f,
  * CarPlay / Android Auto): the button at rest, its panel opened beside it (placed by the same
  * panelSpot the overlay uses), the second-level pages, the confirmations and the USB switch prompt.
  */
+/** Fork: the weather screen's sample: the recorded NWS answers in test resources, read as the app reads them. */
+private fun galleryWeather(): com.carlink.app.switcher.WeatherUi {
+    fun json(n: String) = org.json.JSONObject(object {}.javaClass.getResource("/weather/$n")!!.readText())
+    val now = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US).parse("2026-12-08T15:30:00-06:00")!!.time
+    val w = com.carlink.app.switcher.NwsWeather
+    return com.carlink.app.switcher.WeatherUi.Ready(com.carlink.app.switcher.WeatherReport("Milwaukee, WI",
+        w.parseHours(json("hourly.json"), now, false), w.parseDays(json("forecast.json"), "2026-12-08"), "KMKX", now))
+}
+
 internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
     val connected = LinkState(LinkStage.CONNECTED, Engine.CARPLAY, Transport.WIRELESS, "Ayush’s iPhone", 4, 4,
         path = WirelessPath.WIFI_DIRECT)
@@ -102,6 +112,24 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
             val since = remember { minutesAgo(7) }
             Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.RIGHT, temp = "31℉", bar = galleryNowPlaying,
                 panel = ui(since = since).copy(nowPlaying = galleryNowPlaying, outsideTemp = "31℉"))
+        },
+        // Fork: the bar's clock tapped: the weather screen (sample NWS answers for Milwaukee).
+        entry("bar-weather") {
+            Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.TOP, temp = "31℉", bar = galleryNowPlaying, extra = { _, _, _ ->
+                com.carlink.app.ui.switcher.WeatherOverlay(galleryWeather(), "3:40 PM", onClose = {}) { m ->
+                    val radar = remember {
+                        javaClass.getResourceAsStream("/weather/radar_sample.png")!!.use {
+                            android.graphics.BitmapFactory.decodeStream(it)
+                        }.asImageBitmap()
+                    }
+                    androidx.compose.foundation.Image(radar, null, m, contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                }
+            })
+        },
+        entry("bar-weather-loading") {
+            Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.TOP, temp = "31℉", bar = galleryNowPlaying, extra = { _, _, _ ->
+                com.carlink.app.ui.switcher.WeatherOverlay(com.carlink.app.switcher.WeatherUi.Locating, null, onClose = {}) {}
+            })
         },
         // Fork: OpenRadioFM is playing, so the panel shows the now-playing section above the dock.
         entry("panel-now-playing", phone = true) {

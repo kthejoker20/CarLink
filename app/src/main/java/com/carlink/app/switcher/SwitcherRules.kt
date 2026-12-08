@@ -237,3 +237,10 @@ fun panelKey(keys: Map<WheelAction, Int>, keyCode: Int): PanelKey {
  * art ends about 0.92 bar heights in (a little slack) (SwitcherBar's proportions).
  */
 fun barRadioZone(x: Float, barHeight: Int): Boolean = x < barHeight * 1.05f
+
+/**
+ * Fork: whether a tap [x] px from the radio bar's left edge lands on its temperature and clock
+ * (which open the weather) rather than the song (the panel). That box takes about the last 1.1 bar
+ * heights of the bar (SwitcherBar's proportions); the divider before it counts as the box.
+ */
+fun barWeatherZone(x: Float, barWidth: Int, barHeight: Int): Boolean = x > barWidth - barHeight * 1.2f
