@@ -71,4 +71,7 @@
     <string name="carlink_weather_failed">Can\'t reach the National Weather Service. Check the internet connection.</string>
     <string name="carlink_weather_radar_loading">Loading radar…</string>
     <string name="carlink_weather_radar_failed">Radar unavailable right now.</string>
+    <string name="carlink_weather_radar_miles">%1$d miles across</string>
+    <string name="carlink_weather_zoom_in">Zoom in</string>
+    <string name="carlink_weather_zoom_out">Zoom out</string>
 </resources>

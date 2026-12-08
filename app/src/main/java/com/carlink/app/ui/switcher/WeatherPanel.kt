@@ -52,8 +52,12 @@ import com.carlink.app.ui.flow.flowText
  * radar on the left, the next 24 hours and five days on the right. [radar] draws the radar picture
  * (an animated image on the stereo; a still in the gallery). A tap outside the card closes it.
  */
+/** Fork: the zoom row under the radar: how far it spans ("235 miles across") and − / + (null at the last step). */
+data class RadarZoom(val label: String, val onIn: (() -> Unit)?, val onOut: (() -> Unit)?)
+
 @Composable
-fun WeatherOverlay(ui: WeatherUi, updated: String?, onClose: () -> Unit, radar: @Composable (Modifier) -> Unit) {
+fun WeatherOverlay(ui: WeatherUi, updated: String?, onClose: () -> Unit, radarZoom: RadarZoom? = null,
+                   radar: @Composable (Modifier) -> Unit) {
     val c = flowColors
     val k = flowSizes.button / 96.dp
     val noRipple = remember { MutableInteractionSource() }
@@ -81,10 +85,21 @@ fun WeatherOverlay(ui: WeatherUi, updated: String?, onClose: () -> Unit, radar: 
             Spacer(Modifier.height(14.dp * k))
             when (ui) {
                 is WeatherUi.Ready -> Row(Modifier.fillMaxSize()) {
-                    // Radar.
-                    val r = RoundedCornerShape(20.dp * k)
-                    Box(Modifier.weight(0.44f).fillMaxHeight().clip(r).background(c.hi, r).border(1.dp, c.line, r),
-                        contentAlignment = Alignment.Center) { radar(Modifier.fillMaxSize()) }
+                    // Radar, and its zoom under it.
+                    Column(Modifier.weight(0.44f).fillMaxHeight()) {
+                        val r = RoundedCornerShape(20.dp * k)
+                        Box(Modifier.weight(1f).fillMaxWidth().clip(r).background(c.hi, r).border(1.dp, c.line, r),
+                            contentAlignment = Alignment.Center) { radar(Modifier.fillMaxSize()) }
+                        if (radarZoom != null) {
+                            Spacer(Modifier.height(10.dp * k))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                ZoomButton("−", stringResource(R.string.carlink_weather_zoom_out), radarZoom.onOut, k)
+                                Text(radarZoom.label, style = flowText((19 * k).sp), color = c.dim, maxLines = 1,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
+                                ZoomButton("+", stringResource(R.string.carlink_weather_zoom_in), radarZoom.onIn, k)
+                            }
+                        }
+                    }
                     Spacer(Modifier.width(20.dp * k))
                     Column(Modifier.weight(0.56f).fillMaxHeight()) {
                         Label(stringResource(R.string.carlink_weather_hourly), k)
@@ -108,6 +123,17 @@ fun WeatherOverlay(ui: WeatherUi, updated: String?, onClose: () -> Unit, radar: 
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ZoomButton(symbol: String, label: String, onClick: (() -> Unit)?, k: Float) {
+    val c = flowColors
+    val shape = RoundedCornerShape(16.dp * k)
+    Box(Modifier.size(width = 96.dp * k, height = 60.dp * k).clip(shape).background(c.hi, shape).border(1.dp, c.line, shape)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center) {
+        Text(symbol, style = flowText((34 * k).sp, FontWeight.Bold), color = if (onClick != null) c.fg else c.dim.copy(alpha = 0.4f))
     }
 }
 

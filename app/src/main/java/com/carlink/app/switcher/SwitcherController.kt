@@ -70,6 +70,7 @@ import com.carlink.core.settings.WheelKeyBroadcasts
 import com.shilapi.xcertplay.AirPlayPersistence
 import com.shilapi.xcertplay.CarPlayHostActivity
 import com.shilapi.xcertplay.CarPlayHostIntegration
+import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -505,6 +506,9 @@ object SwitcherController {
     private var radarLat = 0.0
     private var radarLon = 0.0
     private var radarNight = false
+    private var radarZoomShown = 0
+    /** The radar's zoom the driver picked under it, kept between drives. */
+    private var radarZoom by mutableStateOf(NwsRadar.ZOOM_DEFAULT)
     private var radarJob: kotlinx.coroutines.Job? = null
     private var weatherJob: kotlinx.coroutines.Job? = null
 
@@ -548,10 +552,17 @@ object SwitcherController {
 
     private fun openWeather() {
         if (weather != null) return
+        radarZoom = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("weather_radar_zoom", NwsRadar.ZOOM_DEFAULT)
+            .coerceIn(NwsRadar.ZOOM_OUT_MOST, NwsRadar.ZOOM_IN_MOST)
         val view = PanelWindow(themedContext(), windowManager, place = null, onBack = ::closeWeather, onClose = ::closeWeather,
             focusable = front.projections.isEmpty()) {
             Themed {
-                WeatherOverlay(weatherUi, weatherUpdated, onClose = ::closeWeather) { modifier ->
+                val lat = if (radarLat != 0.0) radarLat else (weatherUi as? WeatherUi.Ready)?.report?.lat ?: 43.0
+                val zoom = com.carlink.app.ui.switcher.RadarZoom(
+                    stringResource(R.string.carlink_weather_radar_miles, NwsRadar.milesAcross(radarZoom, lat)),
+                    onIn = if (radarZoom < NwsRadar.ZOOM_IN_MOST) ({ zoomRadar(+1) }) else null,
+                    onOut = if (radarZoom > NwsRadar.ZOOM_OUT_MOST) ({ zoomRadar(-1) }) else null)
+                WeatherOverlay(weatherUi, weatherUpdated, onClose = ::closeWeather, radarZoom = zoom) { modifier ->
                     RadarLoop(radarFrames, radarFailed, modifier)
                 }
             }
@@ -572,6 +583,18 @@ object SwitcherController {
         }
     }
 
+    /** A zoom button under the radar: one step in (+1) or out (-1), kept, and the loop redrawn there. */
+    private fun zoomRadar(step: Int) {
+        val z = (radarZoom + step).coerceIn(NwsRadar.ZOOM_OUT_MOST, NwsRadar.ZOOM_IN_MOST)
+        if (z == radarZoom) return
+        radarZoom = z
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("weather_radar_zoom", z).apply()
+        if (radarLat != 0.0 || radarLon != 0.0) {
+            radarJob?.cancel()
+            loadRadar(radarLat, radarLon)
+        }
+    }
+
     private fun closeWeather() {
         val view = weather ?: return
         weather = null
@@ -581,15 +604,19 @@ object SwitcherController {
     /** The loop for [lat],[lon]; the last one is kept while under 5 minutes old, the car under 3 km away and the light the same. */
     private fun loadRadar(lat: Double, lon: Double) {
         val night = weatherNight()
-        if (radarFrames.isNotEmpty() && System.currentTimeMillis() - radarAt < 5 * 60_000L && night == radarNight &&
+        val zoom = radarZoom
+        if (radarFrames.isNotEmpty() && System.currentTimeMillis() - radarAt < 5 * 60_000L && night == radarNight && zoom == radarZoomShown &&
             NwsWeather.distance(radarLat, radarLon, lat, lon) < 3_000f) return
         if (radarJob?.isActive == true) return
         radarFailed = false
+        if (zoom != radarZoomShown) radarFrames = emptyList()
+        radarLat = lat; radarLon = lon
         radarJob = scope.launch {
-            runCatching { NwsRadar.loop(app, lat, lon, night, android.text.format.DateFormat.is24HourFormat(app)) }
+            runCatching { NwsRadar.loop(app, lat, lon, night, android.text.format.DateFormat.is24HourFormat(app), zoom) }
                 .onSuccess {
+                    if (zoom != radarZoom) return@onSuccess
                     radarFrames = it
-                    radarAt = System.currentTimeMillis(); radarLat = lat; radarLon = lon; radarNight = night
+                    radarAt = System.currentTimeMillis(); radarNight = night; radarZoomShown = zoom
                 }
                 .onFailure {
                     Log.w(TAG, "radar: ${it.message}")
