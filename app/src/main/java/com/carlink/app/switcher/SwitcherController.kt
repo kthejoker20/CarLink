@@ -627,6 +627,7 @@ object SwitcherController {
                     buttonHeightPx = screen.height)
             }
         }
+        view.keepBarsHidden = button?.hiddenSystemBars() ?: (false to false)
         runCatching { view.show() }.onFailure {
             Log.w(TAG, "cannot add the panel", it)
             repository.stop()
@@ -846,6 +847,7 @@ object SwitcherController {
                 )
             }
         }
+        view.keepBarsHidden = button?.hiddenSystemBars() ?: (false to false)
         runCatching { view.show() }.onFailure {
             Log.w(TAG, "cannot add the switch prompt", it)
             promptRequest = null
