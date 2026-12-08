@@ -939,7 +939,7 @@ fun SwitcherBar(np: NowPlaying, cover: ImageBitmap?, temp: String?, status: Swit
                     .background(surface, shape)
                     // A thin outline that stands out from the map: black by day, white by night (the driver asked).
                     .border(if (active) 2.dp else 1.5.dp, if (active) c.accText else (if (c.dark) Color.White else Color.Black), shape)
-                    .padding(start = edge, end = h * 0.16f),
+                    .padding(start = edge, end = h * 0.22f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(art).clip(RoundedCornerShape(art * 0.24f)).background(c.hi), contentAlignment = Alignment.Center) {
@@ -967,12 +967,17 @@ fun SwitcherBar(np: NowPlaying, cover: ImageBitmap?, temp: String?, status: Swit
                         }
                     }
                 }
-                if (temp != null) {
-                    Spacer(Modifier.width(u * 0.1f))
-                    Box(Modifier.width(1.dp).height(h * 0.55f).background(c.fg.copy(alpha = 0.14f)))
-                    Spacer(Modifier.width(u * 0.1f))
-                    Text(temp, color = c.fg, fontSize = sp(u * 0.3f), lineHeight = sp(u * 0.34f), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
-                        style = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false)))
+                // The temperature over a big clock (the driver asked for the time there, easy to read).
+                Spacer(Modifier.width(u * 0.1f))
+                Box(Modifier.width(1.dp).height(h * 0.7f).background(c.fg.copy(alpha = 0.14f)))
+                Spacer(Modifier.width(u * 0.1f))
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    val tight = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                    if (temp != null)
+                        Text(temp, color = c.fg, fontSize = sp(u * 0.3f), lineHeight = sp(u * 0.31f), fontWeight = FontWeight.Bold, maxLines = 1,
+                            softWrap = false, style = tight)
+                    Text(rememberClock(), color = c.fg, fontSize = sp(u * 0.36f), lineHeight = sp(u * 0.39f), fontWeight = FontWeight.Bold,
+                        maxLines = 1, softWrap = false, style = tight.copy(fontFeatureSettings = "tnum"))
                 }
             }
             // The status dot on the bar's upper right, ringed in its colour, as on the disc.
@@ -981,6 +986,21 @@ fun SwitcherBar(np: NowPlaying, cover: ImageBitmap?, temp: String?, status: Swit
             }
         }
     }
+}
+
+/** Fork: the time as the stereo shows it ("2:45", or "14:45" in 24-hour mode), kept current to the minute. */
+@Composable
+private fun rememberClock(): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(60_000L - now % 60_000L + 50L)
+        }
+    }
+    val pattern = if (android.text.format.DateFormat.is24HourFormat(context)) "H:mm" else "h:mm"
+    return java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(java.util.Date(now))
 }
 
 @Composable
