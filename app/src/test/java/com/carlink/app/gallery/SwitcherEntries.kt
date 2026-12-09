@@ -242,7 +242,7 @@ private fun Scene(engine: Engine?, status: SwitcherStatus, at: At = At.RIGHT, pa
         val geometry = ButtonGeometry(w, h, bw, edge, rightHandDrive = false, height = bh, topFlush = bar != null)
         val spot = geometry.fromFraction(at.fx, at.fy)
         Box(Modifier.offset { IntOffset(spot.x, spot.y) }.size(with(density) { geometry.button.toDp() }, with(density) { geometry.height.toDp() })) {
-            if (bar != null) com.carlink.app.ui.switcher.SwitcherBar(bar, null, com.carlink.app.ui.switcher.barTemperature(temp),
+            if (bar != null) com.carlink.app.ui.switcher.SwitcherBar(bar, com.carlink.app.ui.switcher.barTemperature(temp),
                 status, active = panel != null)
             else SwitcherButton(engine, status, active = panel != null || extra != null, outsideTemp = temp)
         }

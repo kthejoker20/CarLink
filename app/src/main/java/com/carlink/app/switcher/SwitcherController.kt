@@ -288,7 +288,7 @@ object SwitcherController {
                 val look = buttonLook
                 // Fork: while OpenRadioFM plays, the button is the radio bar (the driver's prototype).
                 val np = barNowPlaying
-                if (np != null) SwitcherBar(np, buttonCover, barTemperature(buttonTemp), look.status, look.active)
+                if (np != null) SwitcherBar(np, barTemperature(buttonTemp), look.status, look.active)
                 else SwitcherButton(look.engine, look.status, look.active, outsideTemp = buttonTemp, cover = buttonCover)
             }
         }

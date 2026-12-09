@@ -909,13 +909,13 @@ fun SwitcherButton(engine: Engine?, status: SwitcherStatus, active: Boolean, mod
 }
 
 /**
- * Fork: the button as the radio bar while OpenRadioFM plays (the driver's prototype): cover, signal,
+ * Fork: the button as the radio bar while OpenRadioFM plays (the driver's prototype): signal,
  * "Artist — Song" over the frequency and station, and the outside [temp]. Solid, day or night like the
  * disc; sized by its window, every part a share of its height so it reads the same on any screen.
  * A tap opens the panel and a long press drags it, as with the disc (its window handles both).
  */
 @Composable
-fun SwitcherBar(np: NowPlaying, cover: ImageBitmap?, temp: String?, status: SwitcherStatus, active: Boolean,
+fun SwitcherBar(np: NowPlaying, temp: String?, status: SwitcherStatus, active: Boolean,
                 modifier: Modifier = Modifier) {
     FlowMaterial {
         val c = flowColors
@@ -928,25 +928,21 @@ fun SwitcherBar(np: NowPlaying, cover: ImageBitmap?, temp: String?, status: Swit
             // The text, signal and temperature keep the sizes they had on the taller bar (the driver
             // asked for a 20 % lower bar with no gaps): u is that bar's height.
             val u = h * 1.19f
-            val shape = RoundedCornerShape(h * 0.3f)
+            val shape = RoundedCornerShape(h * 0.18f)
             val density = LocalDensity.current
             fun sp(dp: androidx.compose.ui.unit.Dp) = with(density) { dp.toSp() }
-            val art = h * 0.88f
-            val edge = (h - art) / 2
+            // No cover on the bar, and the text right up to its ends (the driver asked): just clear of the outline
+            // and its less-rounded corners.
+            val edge = h * 0.08f
             Row(
                 Modifier.fillMaxSize().padding(inset)
                     .then(if (lite) Modifier else Modifier.shadow(3.dp, shape, ambientColor = Color.Black, spotColor = Color.Black))
                     .background(surface, shape)
                     // A thin outline that stands out from the map: black by day, white by night (the driver asked).
                     .border(if (active) 2.dp else 1.5.dp, if (active) c.accText else (if (c.dark) Color.White else Color.Black), shape)
-                    .padding(start = edge, end = h * 0.22f),
+                    .padding(horizontal = edge),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(art).clip(RoundedCornerShape(art * 0.24f)).background(c.hi), contentAlignment = Alignment.Center) {
-                    if (cover != null) Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Icon(painterResource(R.drawable.carlink_ic_radio), null, Modifier.size(art * 0.5f), tint = c.dim)
-                }
-                Spacer(Modifier.width(u * 0.14f))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                     val tight = LocalTextStyle.current.copy(platformStyle = PlatformTextStyle(includeFontPadding = false))
                     // The theme's line height is for its own sizes: set ours, or the second line is cut off.
