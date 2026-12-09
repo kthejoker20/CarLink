@@ -58,6 +58,7 @@ import com.carlink.core.connection.Connection
 import com.carlink.core.connection.SessionRequest
 import com.carlink.core.connection.SessionState
 import com.carlink.core.connection.aa.AaLiveSize
+import com.carlink.core.connection.aa.AaPhoneMedia
 import com.carlink.core.connection.aa.AaSessionSettings
 import com.carlink.core.connection.toLinkState
 import com.carlink.core.core.Engine
@@ -451,8 +452,16 @@ object SwitcherController {
         }, IntentFilter(ACTION_OUTSIDE_TEMP), ContextCompat.RECEIVER_EXPORTED)
     }
 
-    /** Fork: what OpenRadioFM last said it is playing, and its cover once loaded. */
+    /** Fork: what the button and panel show: the radio's or the phone's song ([sources] picks), and its cover. */
     private var nowPlaying: NowPlaying? = null
+    /** Fork: what OpenRadioFM last said it is playing, and its art (cover, else the station's logo). */
+    private var radioNowPlaying: NowPlaying? = null
+    private var radioArt: ImageBitmap? = null
+    /** Fork: what the phone plays over Android Auto (Spotify, iHeartRadio, …), and its cover. */
+    private var phoneNowPlaying: NowPlaying? = null
+    private var phoneArt: ImageBitmap? = null
+    private var phoneArtSeq = 0
+    private val sources = MediaSourcePicker()
     /** The same reading for the button, as state so the bar redraws when it changes. */
     private var barNowPlaying by mutableStateOf<NowPlaying?>(null)
     private var nowPlayingCover by mutableStateOf<ImageBitmap?>(null)
@@ -482,10 +491,9 @@ object SwitcherController {
                     frequencyKhz = intent.getIntExtra("freq_khz", 0),
                     presets = radioPresets(intent),
                 )
-                nowPlaying = np
-                barNowPlaying = np
-                panelUi = panelUi?.copy(nowPlaying = np)
-                reshapeButton()
+                radioNowPlaying = np
+                sources.onRadio(np.playing, np.frequencyKhz)
+                showSource()
                 val logo = intent.getByteArrayExtra("logo")
                 updateStationLogo(logo)
                 loadCover(intent.getStringExtra("cover")?.trim().orEmpty())
@@ -493,6 +501,69 @@ object SwitcherController {
             }
         }, IntentFilter(ACTION_NOW_PLAYING), ContextCompat.RECEIVER_EXPORTED)
         sendRadioControl("status")
+        listenForPhoneMedia(application)
+    }
+
+    /** Fork: the phone's song over Android Auto, from ":aa" ([AaPhoneMedia]). Not exported: only CarLink's own process sends it. */
+    private fun listenForPhoneMedia(application: Application) {
+        ContextCompat.registerReceiver(application, object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (!intent.getBooleanExtra(AaPhoneMedia.EXTRA_ACTIVE, false)) {
+                    phoneNowPlaying = null
+                    phoneArt = null
+                    phoneArtSeq = 0
+                    sources.onPhoneGone()
+                    showSource()
+                    return
+                }
+                val playing = intent.getBooleanExtra(AaPhoneMedia.EXTRA_PLAYING, false)
+                phoneNowPlaying = NowPlaying(
+                    artist = intent.getStringExtra(AaPhoneMedia.EXTRA_ARTIST).orEmpty(),
+                    song = intent.getStringExtra(AaPhoneMedia.EXTRA_SONG).orEmpty(),
+                    album = intent.getStringExtra(AaPhoneMedia.EXTRA_ALBUM).orEmpty(),
+                    // The app's name as the phone gives it; "Phone" when it gives none.
+                    source = intent.getStringExtra(AaPhoneMedia.EXTRA_SOURCE)?.trim().ifNullOrBlank("Phone"),
+                    band = "", signal = 0, playing = playing,
+                )
+                val seq = intent.getIntExtra(AaPhoneMedia.EXTRA_ART_SEQ, 0)
+                if (seq != phoneArtSeq) {
+                    phoneArtSeq = seq
+                    if (seq == 0) phoneArt = null else loadPhoneArt(seq)
+                }
+                sources.onPhone(playing)
+                showSource()
+            }
+        }, IntentFilter(AaPhoneMedia.ACTION_PHONE_MEDIA), ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    /** Reads the phone's cover that ":aa" saved, off the main thread; a newer one may replace it meanwhile. */
+    private fun loadPhoneArt(seq: Int) {
+        scope.launch {
+            val image = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = AaPhoneMedia.artFile(app).readBytes()
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                }.getOrNull()
+            }
+            if (seq != phoneArtSeq) return@launch
+            phoneArt = image
+            showSource()
+        }
+    }
+
+    /** Fork: shows the source [sources] picked (the radio's song or the phone's) on the bar and the panel. */
+    private fun showSource() {
+        val phone = sources.active == MediaSource.PHONE && phoneNowPlaying != null
+        val np = if (phone) phoneNowPlaying else radioNowPlaying
+        val art = if (phone) phoneArt else radioArt
+        nowPlaying = np
+        barNowPlaying = np
+        if (art !== nowPlayingCover) {
+            nowPlayingCover = art
+            buttonCover = art
+        }
+        panelUi = panelUi?.copy(nowPlaying = np, nowPlayingCover = art)
+        reshapeButton()
     }
 
     // --- Fork: the weather screen behind the bar's clock (National Weather Service, no key).
@@ -664,8 +735,9 @@ object SwitcherController {
         val np = NowPlaying(frequency = frequency, band = prefs.getString("np_band", "FM") ?: "FM",
             station = prefs.getString("np_station", "") ?: "", signal = 0, playing = prefs.getBoolean("np_playing", true),
             frequencyKhz = prefs.getInt("np_khz", 0), presets = presets)
-        nowPlaying = np
-        barNowPlaying = np
+        radioNowPlaying = np
+        sources.onRadio(np.playing, np.frequencyKhz, restored = true)
+        showSource()
         val logo = runCatching { java.io.File(app.filesDir, LAST_LOGO_FILE).takeIf { it.isFile }?.readBytes() }.getOrNull()
         updateStationLogo(logo)
     }
@@ -689,9 +761,8 @@ object SwitcherController {
     }
 
     private fun showArt(image: ImageBitmap?) {
-        nowPlayingCover = image
-        buttonCover = image
-        panelUi = panelUi?.copy(nowPlayingCover = image)
+        radioArt = image
+        showSource()
     }
 
     /**
@@ -729,6 +800,10 @@ object SwitcherController {
         })
         }.onFailure { Log.w(TAG, "cannot send radio control $cmd", it) }
     }
+
+    private fun showingPhone() = nowPlaying?.fromPhone == true
+
+    private fun phoneKey(keyCode: Int) = AaPhoneMedia.pressKey(app, keyCode)
 
     /** Fork: OpenRadioFM's launch intent, or null when it isn't installed. */
     private fun radioLaunch(): Intent? = runCatching { app.packageManager.getLaunchIntentForPackage(RADIO_PACKAGE) }.getOrNull()
@@ -932,11 +1007,12 @@ object SwitcherController {
                 .onFailure { Log.w(TAG, "cannot open the radio", it) }
         }
 
-        override fun radioSeekDown() = sendRadioControl("seek_down")
-        override fun radioSeekUp() = sendRadioControl("seek_up")
+        // Fork: back / play-pause / next go to whichever source the panel shows (the phone's are its media keys).
+        override fun radioSeekDown() = if (showingPhone()) phoneKey(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS) else sendRadioControl("seek_down")
+        override fun radioSeekUp() = if (showingPhone()) phoneKey(android.view.KeyEvent.KEYCODE_MEDIA_NEXT) else sendRadioControl("seek_up")
         override fun radioPrevPreset() = sendRadioControl("prev_preset")
         override fun radioNextPreset() = sendRadioControl("next_preset")
-        override fun radioPlayPause() = sendRadioControl("toggle")
+        override fun radioPlayPause() = if (showingPhone()) phoneKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) else sendRadioControl("toggle")
         override fun radioTune(frequencyKhz: Int) = sendRadioControl("tune", frequencyKhz)
         override fun dismiss() = closePanel()
 

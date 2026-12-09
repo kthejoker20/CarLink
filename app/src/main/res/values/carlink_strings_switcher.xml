@@ -20,6 +20,8 @@
     <!-- Fork-only: radio controls on the floating panel, driving OpenRadioFM while it plays under the projection. -->
     <string name="carlink_switcher_radio_seek_down">Seek down</string>
     <string name="carlink_switcher_radio_seek_up">Seek up</string>
+    <string name="carlink_switcher_phone_previous">Previous track</string>
+    <string name="carlink_switcher_phone_next">Next track</string>
     <string name="carlink_switcher_radio_play">Play</string>
     <string name="carlink_switcher_radio_pause">Pause</string>
     <string name="carlink_switcher_radio_prev_preset">Previous station</string>

@@ -177,7 +177,14 @@ data class NowPlaying(
     val frequencyKhz: Int = 0,
     /** The playing band's saved presets, in slot order; empty from an OpenRadioFM that does not send them. */
     val presets: List<RadioPreset> = emptyList(),
+    /** Fork: the phone's app over Android Auto ("Spotify", "iHeartRadio"); "" for OpenRadioFM. */
+    val source: String = "",
+    /** Fork: the phone song's album, when the phone sends one. */
+    val album: String = "",
 ) {
+    /** The song comes from the phone (Android Auto), not from the stereo's radio. */
+    val fromPhone: Boolean get() = source.isNotEmpty()
+
     /** The station's name, or "" when it is only the frequency again ("96.1", "96-1"). */
     val stationName: String get() = station.trim().takeUnless { s ->
         s.replace(Regex("[^0-9]"), "").let { it.isNotEmpty() && it == frequency.replace(Regex("[^0-9]"), "") } &&
@@ -188,13 +195,15 @@ data class NowPlaying(
     val headline: String get() = when {
         artist.isNotBlank() && song.isNotBlank() -> "$artist — $song"
         song.isNotBlank() -> song
+        fromPhone -> album.ifBlank { source }
         stationName.isNotBlank() -> stationName
         radioText.isNotBlank() -> radioText
         else -> frequency
     }
 
     /** The small line under the headline: the frequency and station (the station only when the headline is not already it). */
-    val subline: String get() = listOf(frequency, stationName).filter { it.isNotBlank() && it != headline }.joinToString("  ")
+    val subline: String get() = if (fromPhone) source.takeIf { it != headline }.orEmpty()
+        else listOf(frequency, stationName).filter { it.isNotBlank() && it != headline }.joinToString("  ")
 }
 
 /** Fork: one of OpenRadioFM's saved presets: its frequency and the station's name ("" when it has none). */
@@ -514,18 +523,24 @@ private fun ColumnScope.RadioPage(ui: SwitcherUi, np: NowPlaying, actions: Switc
             contentAlignment = Alignment.Center) {
             val cover = ui.nowPlayingCover
             if (cover != null) Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-            else Icon(painterResource(R.drawable.carlink_ic_radio), null, Modifier.size(art * 0.4f), tint = c.dim)
+            else Icon(painterResource(if (np.fromPhone) R.drawable.carlink_ic_play_arrow else R.drawable.carlink_ic_radio), null,
+                Modifier.size(art * 0.4f), tint = c.dim)
         }
         Spacer(Modifier.width((s.gap * RADIO_SCALE) * 1.3f))
         Column(Modifier.weight(1f).fillMaxHeight()) {
             val known = np.artist.isNotBlank() && np.song.isNotBlank()
             ScrollingText(if (known) np.artist else np.headline, flowText((38 * rk()).sp).copy(fontWeight = FontWeight.ExtraBold), c.fg)
             if (known) ScrollingText(np.song, flowText((30 * rk()).sp).copy(fontWeight = FontWeight.SemiBold), c.fg, Modifier.padding(top = (6.dp * rk())))
-            val station = listOf(np.frequency, np.stationName).filter { it.isNotBlank() && it != np.headline && (known || it != np.artist) }
+            // The phone's app (and album) where the radio shows its frequency and station.
+            val station = if (np.fromPhone) listOf(np.source, np.album).filter { it.isNotBlank() && it != np.headline }.joinToString(" · ")
+                else listOf(np.frequency, np.stationName).filter { it.isNotBlank() && it != np.headline && (known || it != np.artist) }
                 .joinToString(" ")
             if (station.isNotBlank()) Text(station, style = flowText((26 * rk()).sp), color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp))
-            Row(Modifier.padding(top = (12.dp * rk())), verticalAlignment = Alignment.CenterVertically) {
+            if (np.fromPhone) barTemperature(ui.outsideTemp)?.let {
+                Text(stringResource(R.string.carlink_switcher_radio_outside, it), style = flowText((19 * rk()).sp), color = c.dim, maxLines = 1,
+                    modifier = Modifier.padding(top = (12.dp * rk())))
+            } else Row(Modifier.padding(top = (12.dp * rk())), verticalAlignment = Alignment.CenterVertically) {
                 SignalBars(np.signal, (30.dp * rk()))
                 Spacer(Modifier.width((12.dp * rk())))
                 val words = listOfNotNull(stringResource(when (np.signal) {
@@ -538,11 +553,16 @@ private fun ColumnScope.RadioPage(ui: SwitcherUi, np: NowPlaying, actions: Switc
             }
             Spacer(Modifier.weight(1f).heightIn(min = (10.dp * rk())))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy((18.dp * rk()))) {
-                RoundCtl(R.drawable.carlink_ic_skip_previous, R.string.carlink_switcher_radio_seek_down, actions::radioSeekDown, (76.dp * rk()))
+                // A phone app's back and next are tracks; the radio's are a seek.
+                RoundCtl(R.drawable.carlink_ic_skip_previous,
+                    if (np.fromPhone) R.string.carlink_switcher_phone_previous else R.string.carlink_switcher_radio_seek_down,
+                    actions::radioSeekDown, (76.dp * rk()))
                 RoundCtl(if (np.playing) R.drawable.carlink_ic_pause_filled else R.drawable.carlink_ic_play_arrow_filled,
                     if (np.playing) R.string.carlink_switcher_radio_pause else R.string.carlink_switcher_radio_play,
                     actions::radioPlayPause, (88.dp * rk()), primary = true)
-                RoundCtl(R.drawable.carlink_ic_skip_next, R.string.carlink_switcher_radio_seek_up, actions::radioSeekUp, (76.dp * rk()))
+                RoundCtl(R.drawable.carlink_ic_skip_next,
+                    if (np.fromPhone) R.string.carlink_switcher_phone_next else R.string.carlink_switcher_radio_seek_up,
+                    actions::radioSeekUp, (76.dp * rk()))
             }
         }
     }
@@ -953,12 +973,15 @@ fun SwitcherBar(np: NowPlaying, temp: String?, status: SwitcherStatus, active: B
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(np.subline, color = c.dim, fontSize = sp(u * 0.19f), lineHeight = sp(u * 0.23f), maxLines = 1,
                             overflow = TextOverflow.Ellipsis, style = tight, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(u * 0.06f))
-                        val g = u * 0.36f
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(g * 0.045f)) {
-                            for (i in 1..5) {
-                                Box(Modifier.width(g * 0.08f).height(g * (0.14f + 0.075f * i)).clip(RoundedCornerShape(g * 0.02f))
-                                    .background(if (i <= np.signal) signalGreen() else c.fg.copy(alpha = 0.18f)))
+                        // No signal for a phone app: it has none.
+                        if (!np.fromPhone) {
+                            Spacer(Modifier.width(u * 0.06f))
+                            val g = u * 0.36f
+                            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(g * 0.045f)) {
+                                for (i in 1..5) {
+                                    Box(Modifier.width(g * 0.08f).height(g * (0.14f + 0.075f * i)).clip(RoundedCornerShape(g * 0.02f))
+                                        .background(if (i <= np.signal) signalGreen() else c.fg.copy(alpha = 0.18f)))
+                                }
                             }
                         }
                     }

@@ -53,6 +53,10 @@ private val galleryNowPlaying = com.carlink.app.ui.switcher.NowPlaying(frequency
         com.carlink.app.ui.switcher.RadioPreset(98500, "Alice"), com.carlink.app.ui.switcher.RadioPreset(101900),
         com.carlink.app.ui.switcher.RadioPreset(103500, "Hits"), com.carlink.app.ui.switcher.RadioPreset(106700, "Country")))
 
+/** Fork: Spotify playing on the phone over Android Auto. */
+private val galleryPhonePlaying = com.carlink.app.ui.switcher.NowPlaying(band = "", artist = "Foo Fighters", song = "Everlong",
+    album = "The Colour and the Shape", source = "Spotify", playing = true)
+
 private enum class At(val fx: Float, val fy: Float) { RIGHT(1f, 0.33f), LEFT(0f, 0.7f), RIGHT_LOW(1f, 0.6f), TOP(0.5f, 0f) }
 
 /**
@@ -106,6 +110,16 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
             val since = remember { minutesAgo(7) }
             Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.TOP, temp = "31℉", bar = galleryNowPlaying,
                 panel = ui(since = since).copy(nowPlaying = galleryNowPlaying, outsideTemp = "31℉"))
+        },
+        // Fork: Spotify (or iHeartRadio) playing on the phone: the bar shows its song and the app, no signal.
+        entry("bar-phone") {
+            Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.TOP, temp = "31℉", bar = galleryPhonePlaying)
+        },
+        // Fork: the phone's bar tapped: its song, app and album, with previous / play-pause / next and no presets.
+        entry("bar-phone-panel") {
+            val since = remember { minutesAgo(7) }
+            Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.TOP, temp = "31℉", bar = galleryPhonePlaying,
+                panel = ui(since = since).copy(nowPlaying = galleryPhonePlaying, outsideTemp = "31℉"))
         },
         // Fork: the bar where the disc rested (right, a third down): too little room under it, so the panel keeps its height.
         entry("bar-radio-panel-right") {

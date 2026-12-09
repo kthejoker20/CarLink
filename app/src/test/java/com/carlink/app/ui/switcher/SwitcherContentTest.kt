@@ -102,4 +102,14 @@ class SwitcherContentTest {
         assertEquals("96.1  The Rock", NowPlaying(frequency = "96.1", station = "The Rock", artist = "A", song = "B").subline)
         assertEquals("96.1", NowPlaying(frequency = "96.1", station = "96.1").headline)
     }
+
+    @Test fun aPhoneSongShowsItsAppUnderneath() {
+        val spotify = NowPlaying(artist = "Pantera", song = "Walk", source = "Spotify", band = "")
+        assertEquals("Pantera — Walk", spotify.headline)
+        assertEquals("Spotify", spotify.subline)
+        // Before the phone names the song: the album, else the app, as the headline, and nothing repeated under it.
+        assertEquals("iHeartRadio", NowPlaying(source = "iHeartRadio", band = "").headline)
+        assertEquals("", NowPlaying(source = "iHeartRadio", band = "").subline)
+        assertEquals("Vulgar Display", NowPlaying(album = "Vulgar Display", source = "Spotify").headline)
+    }
 }

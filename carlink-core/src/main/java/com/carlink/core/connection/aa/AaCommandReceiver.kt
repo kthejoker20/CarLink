@@ -23,6 +23,7 @@ class AaCommandReceiver : BroadcastReceiver() {
         // the session's EV capability must be set before its service discovery.
         when {
             command == AaProtocol.COMMAND_BATTERY -> return AaVehicleEnergy.onReading(intent)
+            command == AaPhoneMedia.COMMAND_MEDIA_KEY -> return AaPhoneMedia.onKey(app, intent) // fork: the floating button's back/play/next
             command.startsWith("start") -> AaVehicleEnergy.configure(intent)
             command == AaProtocol.COMMAND_STOP -> { AaVehicleEnergy.clear(); CallModeGuard.sessionStopped() }
         }

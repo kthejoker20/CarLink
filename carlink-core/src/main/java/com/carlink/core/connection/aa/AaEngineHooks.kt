@@ -74,7 +74,8 @@ object AaEngineHooks {
         // Directions on the call stream after a hands-free call left the mode stuck in a call (CallModeGuard).
         HostIntegration.trackStream = CallModeGuard::trackStream
         val resume = ResumeMusic(app.getSharedPreferences("carlink_resume_music_aa", Context.MODE_PRIVATE), "aa_playing")
-        HostIntegration.onPhonePlaying = resume::onPhonePlaying
+        HostIntegration.onPhonePlaying = { resume.onPhonePlaying(it); AaPhoneMedia.onPlaying(app, it) }
+        AaPhoneMedia.install(app) // fork: the phone's song on the floating button
         HostIntegration.onEngineEvent = { _, kind, detail ->
             if (kind == HostIntegration.EngineEvent.FIRST_VIDEO_FRAME) {
                 resume.scheduleAfterFirstPicture(prefs.getBoolean(AaSessionSettings.RESUME_MUSIC_KEY, false), { pressPlay(app) }, TAG)
@@ -99,7 +100,7 @@ object AaEngineHooks {
                 if (it is ConnectionState.Disconnected) resume.onSessionEnded()
                 // The head unit's audio system around Android Auto's sound, for the shared log.
                 if (it is ConnectionState.TransportStarted) { sessionLive = true; AudioForensics.startIfAsked(app, prefs); CallModeGuard.start(app) }
-                if (it is ConnectionState.Disconnected) { sessionLive = false; AudioForensics.stop(); CallModeGuard.stop() }
+                if (it is ConnectionState.Disconnected) { sessionLive = false; AudioForensics.stop(); CallModeGuard.stop(); AaPhoneMedia.sessionEnded(app) }
                 report(app, it)
             }
         }
