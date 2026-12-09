@@ -123,6 +123,8 @@ object SwitcherController {
     private const val PREFS = "carlink_switcher"
     /** Fork: the last station's logo from OpenRadioFM, shown at once after a restart. */
     private const val LAST_LOGO_FILE = "switcher_last_station_logo.png"
+    /** Fork: how soon a radio cover whose download failed is tried again. */
+    private const val COVER_RETRY_MS = 10_000L
     private const val IDLE_FADE_MS = 4_000L
     /** Fork: left alone, the button fades to 90 % solid (the driver tried 80 %: too see-through). */
     private const val IDLE_ALPHA = 0.9f
@@ -682,9 +684,10 @@ object SwitcherController {
         view.remove()
     }
 
-    /** The loop for [lat],[lon]; the last one is kept while under 5 minutes old, the car under 3 km away and the light the same. */
+    /** The loop for [lat],[lon]; the last one is kept while under 5 minutes old, the car under 3 km away (always the day map). */
     private fun loadRadar(lat: Double, lon: Double) {
-        val night = weatherNight()
+        // The map stays in day colours at night (the driver asked); the rest of the weather screen still follows night.
+        val night = false
         val zoom = radarZoom
         if (radarFrames.isNotEmpty() && System.currentTimeMillis() - radarAt < 5 * 60_000L && night == radarNight && zoom == radarZoomShown &&
             NwsWeather.distance(radarLat, radarLon, lat, lon) < 3_000f) return
@@ -765,31 +768,75 @@ object SwitcherController {
         showSource()
     }
 
+    /** The cover URL whose download last failed, and when: retried after [COVER_RETRY_MS] while that song plays. */
+    private var coverFailedUrl: String? = null
+    /** The cover URL OpenRadioFM last sent ("" or null: none). */
+    private var coverWanted: String? = null
+    private var coverFailedAt = 0L
+    /** The last song the log was told about, so each song's cover is logged once (not at every signal report). */
+    private var coverLoggedKey: String? = null
+
     /**
      * Loads the Deezer cover URL off the main thread (once per URL) and shows it on the button and panel.
      * With no song (between songs, a station's own text) or a failed download, the station's logo shows.
+     * A failed download (weak data in the car) is tried again on a later report, at most every [COVER_RETRY_MS].
      */
     private fun loadCover(url: String) {
         if (url.isEmpty()) {
             coverUrlLoaded = null
+            coverWanted = null
+            logCover(null, "none from OpenRadioFM (yet)")
             showArt(stationLogo)
             return
         }
+        coverWanted = url
         if (url == coverUrlLoaded) return
+        if (url == coverFailedUrl && SystemClock.elapsedRealtime() - coverFailedAt < COVER_RETRY_MS) return
         coverUrlLoaded = url
         scope.launch {
-            val bitmap = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
                         connectTimeout = 8_000; readTimeout = 8_000
                     }
-                    conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
-                }.getOrNull()
+                    try {
+                        conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+                            ?: error("not an image (HTTP ${conn.responseCode})")
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
             }
             // A newer reading may have replaced this URL while it loaded.
             if (url != coverUrlLoaded) return@launch
-            showArt(bitmap?.asImageBitmap() ?: stationLogo)
+            val bitmap = result.getOrNull()
+            if (bitmap != null) {
+                if (coverFailedUrl == url) coverFailedUrl = null
+                logCover(url, "downloaded")
+                showArt(bitmap.asImageBitmap())
+            } else {
+                val e = result.exceptionOrNull()
+                // Forget it, so a later report (OpenRadioFM sends one every few seconds) tries again.
+                coverUrlLoaded = null
+                coverFailedUrl = url
+                coverFailedAt = SystemClock.elapsedRealtime()
+                logCover(url, "download failed (${e?.javaClass?.simpleName}: ${e?.message}), trying again in ${COVER_RETRY_MS / 1000} s", always = true)
+                showArt(stationLogo)
+                // Also on a timer, in case OpenRadioFM goes quiet: only while this is still the song's cover.
+                main.postDelayed({ if (coverWanted == url && coverUrlLoaded == null) loadCover(url) }, COVER_RETRY_MS + 100)
+            }
         }
+    }
+
+    /** One connection-log line per song's cover (each failed try is logged). */
+    private fun logCover(url: String?, what: String, always: Boolean = false) {
+        val np = radioNowPlaying
+        val song = np?.let { listOf(it.artist, it.song).filter(String::isNotBlank).joinToString(" / ") }.orEmpty()
+        if (url == null && song.isEmpty()) return // between songs: nothing to say
+        val key = "$song|$url|$what"
+        if (!always && key == coverLoggedKey) return
+        coverLoggedKey = key
+        com.carlink.core.diagnostics.EventLog.add("CarLink", "radio cover: $what${if (song.isNotEmpty()) " for $song" else ""}")
     }
 
     /** Fork: send a control to OpenRadioFM; it plays on under the projection, so the driver stays in the picture. */
