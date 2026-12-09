@@ -39,9 +39,10 @@ internal data class FlowColors(
     val dark: Boolean,
 )
 
+// Fork: no grey words at night: dim text is as white as the rest (the driver could not read it in the car).
 private val FlowDark = FlowColors(
     bg = Color(0xFF0D0D0E), panel = Color(0xFF161618), hi = Color(0xFF202023), line = Color(0xFF2A2A2D),
-    fg = Color(0xFFF2F2F0), dim = Color(0xFF9C9C97), faint = Color(0xFF66665F), acc = Color(0xFF3E6AE1),
+    fg = Color(0xFFF2F2F0), dim = Color(0xFFF2F2F0), faint = Color(0xFF66665F), acc = Color(0xFF3E6AE1),
     accText = Color(0xFF7C9BFF), onAcc = Color.White, dock = Color(0xFF08080A), ok = Color(0xFF5CC98A),
     warn = Color(0xFFE9B44C), err = Color(0xFFEF6461), dark = true,
 )
