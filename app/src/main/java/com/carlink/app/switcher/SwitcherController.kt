@@ -200,6 +200,7 @@ object SwitcherController {
         listenForOutsideTemp(application)
         listenForNowPlaying(application)
         startWeatherRefresh()
+        startRadarPreload()
         application.registerComponentCallbacks(object : ComponentCallbacks {
             override fun onConfigurationChanged(newConfig: Configuration) {
                 // Window metrics follow the rotation a moment later than the callback.
@@ -639,6 +640,29 @@ object SwitcherController {
                 delay(if (ok) NwsWeather.FRESH_MS else 5 * 60_000L)
             }
         }
+    }
+
+    /**
+     * Fork: the radar loop is fetched in the background from the start and every 10 minutes after
+     * (a minute later when the car's place isn't known yet), so the weather screen opens with its
+     * map already there (the driver asked).
+     */
+    private fun startRadarPreload() {
+        scope.launch {
+            while (true) {
+                delay(if (preloadRadar()) 10 * 60_000L else 60_000L)
+            }
+        }
+    }
+
+    private suspend fun preloadRadar(): Boolean {
+        if (weather == null) {
+            radarZoom = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("weather_radar_zoom", NwsRadar.ZOOM_DEFAULT)
+                .coerceIn(NwsRadar.ZOOM_OUT_MOST, NwsRadar.ZOOM_IN_MOST)
+        }
+        val where = NwsWeather.location(app) ?: return false
+        loadRadar(where.latitude, where.longitude)
+        return true
     }
 
     private suspend fun refreshWeather(known: android.location.Location?): Boolean {
