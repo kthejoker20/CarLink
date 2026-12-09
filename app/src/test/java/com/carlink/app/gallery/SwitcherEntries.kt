@@ -53,6 +53,15 @@ private val galleryNowPlaying = com.carlink.app.ui.switcher.NowPlaying(frequency
         com.carlink.app.ui.switcher.RadioPreset(98500, "Alice"), com.carlink.app.ui.switcher.RadioPreset(101900),
         com.carlink.app.ui.switcher.RadioPreset(103500, "Hits"), com.carlink.app.ui.switcher.RadioPreset(106700, "Country")))
 
+/** Fork: the panel's recent songs, radio and phone mixed, newest first. */
+private val galleryRecent = listOf(
+    com.carlink.app.ui.switcher.RecentSong("Pantera", "Domination", "96.1 The Rock", 1_765_300_000_000),
+    com.carlink.app.ui.switcher.RecentSong("Foo Fighters", "Everlong", "Spotify", 1_765_299_700_000),
+    com.carlink.app.ui.switcher.RecentSong("Mötley Crüe", "Home Sweet Home", "102.9 The HOG!", 1_765_299_400_000),
+    com.carlink.app.ui.switcher.RecentSong("Candlebox", "Far Behind", "102.9 The HOG!", 1_765_299_100_000),
+    com.carlink.app.ui.switcher.RecentSong("Journey", "Separate Ways (Worlds Apart)", "iHeartRadio", 1_765_298_800_000),
+)
+
 /** Fork: Spotify playing on the phone over Android Auto. */
 private val galleryPhonePlaying = com.carlink.app.ui.switcher.NowPlaying(band = "", artist = "Foo Fighters", song = "Everlong",
     album = "The Colour and the Shape", source = "Spotify", playing = true)
@@ -109,7 +118,7 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
         entry("bar-radio-panel") {
             val since = remember { minutesAgo(7) }
             Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.TOP, temp = "31℉", bar = galleryNowPlaying,
-                panel = ui(since = since).copy(nowPlaying = galleryNowPlaying, outsideTemp = "31℉"))
+                panel = ui(since = since).copy(nowPlaying = galleryNowPlaying, outsideTemp = "31℉", recentSongs = galleryRecent))
         },
         // Fork: Spotify (or iHeartRadio) playing on the phone: the bar shows its song and the app, no signal.
         entry("bar-phone") {
@@ -119,7 +128,7 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
         entry("bar-phone-panel") {
             val since = remember { minutesAgo(7) }
             Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.TOP, temp = "31℉", bar = galleryPhonePlaying,
-                panel = ui(since = since).copy(nowPlaying = galleryPhonePlaying, outsideTemp = "31℉"))
+                panel = ui(since = since).copy(nowPlaying = galleryPhonePlaying, outsideTemp = "31℉", recentSongs = galleryRecent))
         },
         // Fork: the bar where the disc rested (right, a third down): too little room under it, so the panel keeps its height.
         entry("bar-radio-panel-right") {

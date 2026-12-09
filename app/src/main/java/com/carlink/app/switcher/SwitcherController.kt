@@ -35,6 +35,7 @@ import com.carlink.app.ui.UiPreferences
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.carlink.app.ui.switcher.NowPlaying
+import com.carlink.app.ui.switcher.RecentSong
 import com.carlink.app.ui.switcher.SwitchPromptCard
 import com.carlink.app.ui.switcher.SwitcherActions
 import com.carlink.app.ui.switcher.SwitcherButton
@@ -464,6 +465,48 @@ object SwitcherController {
     private var phoneArt: ImageBitmap? = null
     private var phoneArtSeq = 0
     private val sources = MediaSourcePicker()
+
+    /** Fork: the song each cover belongs to ([songKey]), so a recent song never takes the previous song's cover. */
+    private var radioArtKey: String? = null
+    private var phoneArtKey: String? = null
+    /** Fork: the last five songs heard, newest first, from whichever source was shown (the driver heard that one). */
+    private var recentSongs: List<RecentSong> = emptyList()
+
+    private fun songKey(np: NowPlaying): String? =
+        if (np.artist.isBlank() || np.song.isBlank()) null else "${np.artist.trim().lowercase()}|${np.song.trim().lowercase()}"
+
+    /** Puts the playing song at the top of [recentSongs] (once), and gives it its cover when the cover is its own. */
+    private fun noteRecent(np: NowPlaying?, artKey: String?, art: ImageBitmap?) {
+        val key = np?.let(::songKey) ?: return
+        val cover = art.takeIf { artKey == key }
+        val top = recentSongs.firstOrNull()
+        val list = if (top != null && "${top.artist.trim().lowercase()}|${top.title.trim().lowercase()}" == key) {
+            if (cover == null || top.cover === cover) return
+            listOf(top.copy(cover = cover)) + recentSongs.drop(1)
+        } else {
+            val where = if (np.fromPhone) np.source else listOf(np.frequency, np.stationName).filter { it.isNotBlank() }.joinToString(" ")
+            val song = RecentSong(np.artist.trim(), np.song.trim(), where, System.currentTimeMillis(), cover)
+            (listOf(song) + recentSongs.filterNot { "${it.artist.trim().lowercase()}|${it.title.trim().lowercase()}" == key }).take(5)
+        }
+        recentSongs = list
+        saveRecent(list)
+    }
+
+    /** Keeps the list's words (not the covers) between restarts. */
+    private fun saveRecent(list: List<RecentSong>) {
+        val a = org.json.JSONArray()
+        list.forEach { a.put(org.json.JSONObject().put("artist", it.artist).put("title", it.title).put("source", it.source).put("at", it.at)) }
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("recent_songs", a.toString()).apply()
+    }
+
+    private fun restoreRecent() {
+        recentSongs = runCatching {
+            val a = org.json.JSONArray(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("recent_songs", "[]"))
+            (0 until a.length()).map { a.getJSONObject(it).let { o ->
+                RecentSong(o.optString("artist"), o.optString("title"), o.optString("source"), o.optLong("at"))
+            } }
+        }.getOrDefault(emptyList())
+    }
     /** The same reading for the button, as state so the bar redraws when it changes. */
     private var barNowPlaying by mutableStateOf<NowPlaying?>(null)
     private var nowPlayingCover by mutableStateOf<ImageBitmap?>(null)
@@ -477,6 +520,7 @@ object SwitcherController {
     private fun listenForNowPlaying(application: Application) {
         // The bar comes back with the last station at once (the driver asked for the station always to be
         // there), and OpenRadioFM is asked to say what plays now: it answers only if it already runs.
+        restoreRecent()
         restoreLastStation()
         // Exported: it comes from OpenRadioFM. Harmless elsewhere; nothing else sends this action.
         ContextCompat.registerReceiver(application, object : BroadcastReceiver() {
@@ -549,6 +593,7 @@ object SwitcherController {
             }
             if (seq != phoneArtSeq) return@launch
             phoneArt = image
+            phoneArtKey = phoneNowPlaying?.let(::songKey)
             showSource()
         }
     }
@@ -558,13 +603,14 @@ object SwitcherController {
         val phone = sources.active == MediaSource.PHONE && phoneNowPlaying != null
         val np = if (phone) phoneNowPlaying else radioNowPlaying
         val art = if (phone) phoneArt else radioArt
+        noteRecent(np, if (phone) phoneArtKey else radioArtKey, art)
         nowPlaying = np
         barNowPlaying = np
         if (art !== nowPlayingCover) {
             nowPlayingCover = art
             buttonCover = art
         }
-        panelUi = panelUi?.copy(nowPlaying = np, nowPlayingCover = art)
+        panelUi = panelUi?.copy(nowPlaying = np, nowPlayingCover = art, recentSongs = recentSongs)
         reshapeButton()
     }
 
@@ -764,6 +810,7 @@ object SwitcherController {
     }
 
     private fun showArt(image: ImageBitmap?) {
+        if (image === stationLogo) radioArtKey = null // the logo is no song's cover
         radioArt = image
         showSource()
     }
@@ -813,6 +860,7 @@ object SwitcherController {
             if (bitmap != null) {
                 if (coverFailedUrl == url) coverFailedUrl = null
                 logCover(url, "downloaded")
+                radioArtKey = radioNowPlaying?.let(::songKey)
                 showArt(bitmap.asImageBitmap())
             } else {
                 val e = result.exceptionOrNull()
@@ -877,6 +925,7 @@ object SwitcherController {
             outsideTemp = outsideTemp,
             nowPlaying = nowPlaying,
             nowPlayingCover = nowPlayingCover,
+            recentSongs = recentSongs,
         )
     }
 

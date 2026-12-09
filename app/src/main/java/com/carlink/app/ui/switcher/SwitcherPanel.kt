@@ -157,6 +157,17 @@ data class SwitcherUi(
     val nowPlaying: NowPlaying? = null,
     /** Fork: the song's cover art, loaded from the Deezer URL OpenRadioFM sent; null until it arrives. */
     val nowPlayingCover: ImageBitmap? = null,
+    /** Fork: the last songs heard, radio and phone, newest first (at most five); shown on the panel's right. */
+    val recentSongs: List<RecentSong> = emptyList(),
+)
+
+/** Fork: a song heard earlier: its title and artist, where it played ("96.1 The Rock", "Spotify"), when, and its cover. */
+data class RecentSong(
+    val artist: String,
+    val title: String,
+    val source: String,
+    val at: Long,
+    val cover: ImageBitmap? = null,
 )
 
 /**
@@ -290,7 +301,8 @@ fun SwitcherPanel(ui: SwitcherUi, actions: SwitcherActions, modifier: Modifier =
         val content = switcherContent(ui.link, ui.otherPhones.size)
         // Fork: while OpenRadioFM plays, the session's page is the radio panel of the driver's prototype.
         val radio = ui.page == SwitcherPage.MAIN && content.body == SwitcherBody.SESSION && ui.nowPlaying != null
-        SwitcherCard(modifier.width(if (radio) RADIO_PANEL_WIDTH * rk() else switcherPanelWidth(ui.page))) {
+        SwitcherCard(modifier.width(if (radio) (if (ui.recentSongs.isNotEmpty()) RADIO_PANEL_WIDTH_RECENT else RADIO_PANEL_WIDTH) * rk()
+            else switcherPanelWidth(ui.page))) {
             InitialFocus(ui.wheel, ui.page)
             when (ui.page) {
                 SwitcherPage.MAIN -> when (content.body) {
@@ -479,6 +491,12 @@ internal fun ScrollingText(text: String, style: androidx.compose.ui.text.TextSty
 /** The radio panel's width: wide enough for the big cover beside the song, and six presets in a row. */
 private val RADIO_PANEL_WIDTH = 880.dp
 
+/** Fork: with the recent songs on its right, the panel takes nearly the stereo's whole width. */
+private val RADIO_PANEL_WIDTH_RECENT = 1120.dp
+
+/** Fork: the recent songs' column. */
+private val RECENT_WIDTH = 290.dp
+
 /** The driver asked for the open radio panel at about 60 % of the stereo's screen: everything in it 1.25× the first size. */
 private const val RADIO_SCALE = 1.25f
 
@@ -565,11 +583,51 @@ private fun ColumnScope.RadioPage(ui: SwitcherUi, np: NowPlaying, actions: Switc
                     actions::radioSeekUp, (76.dp * rk()))
             }
         }
+        // The last songs heard, radio and phone (the driver asked for them on the right).
+        if (ui.recentSongs.isNotEmpty()) {
+            Spacer(Modifier.width((s.gap * RADIO_SCALE)))
+            Box(Modifier.width(1.dp).fillMaxHeight().background(c.line))
+            Spacer(Modifier.width((s.gap * RADIO_SCALE)))
+            RecentSongs(ui.recentSongs, Modifier.width(RECENT_WIDTH * rk()).fillMaxHeight())
+        }
     }
     // The saved stations.
     if (np.presets.isNotEmpty()) {
         Spacer(Modifier.height((s.gap * RADIO_SCALE) * 1.2f))
         PresetRow(np, actions)
+    }
+}
+
+/** Fork: the last songs heard, newest first: a small cover, the title, and the artist with where it played and when. */
+@Composable
+private fun RecentSongs(songs: List<RecentSong>, modifier: Modifier) {
+    val c = flowColors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val clock = remember { android.text.format.DateFormat.getTimeFormat(context) }
+    Column(modifier) {
+        Text(stringResource(R.string.carlink_switcher_recent_songs), style = flowText((17 * rk()).sp, FontWeight.SemiBold), color = c.dim,
+            maxLines = 1, modifier = Modifier.padding(bottom = (6.dp * rk())))
+        for (song in songs.take(5)) {
+            Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                val thumb = (38.dp * rk())
+                Box(Modifier.size(thumb).clip(RoundedCornerShape(thumb * 0.2f)).background(c.hi), contentAlignment = Alignment.Center) {
+                    if (song.cover != null) Image(song.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Icon(painterResource(R.drawable.carlink_ic_play_arrow), null, Modifier.size(thumb * 0.5f), tint = c.dim)
+                }
+                Spacer(Modifier.width((10.dp * rk())))
+                Column(Modifier.weight(1f)) {
+                    // The title with its time; under it the artist and where it played.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(song.title, style = flowText((17 * rk()).sp, FontWeight.SemiBold), color = c.fg, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width((8.dp * rk())))
+                        Text(clock.format(java.util.Date(song.at)), style = flowText((14 * rk()).sp), color = c.dim, maxLines = 1, softWrap = false)
+                    }
+                    Text(listOf(song.artist, song.source).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = flowText((15 * rk()).sp), color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 }
 
