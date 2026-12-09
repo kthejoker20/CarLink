@@ -28,6 +28,7 @@
     <string name="carlink_switcher_radio_prev_preset">Previous station</string>
     <string name="carlink_switcher_radio_next_preset">Next station</string>
     <string name="carlink_switcher_radio_open_carlink">Open CarLink</string>
+    <string name="carlink_switcher_radio_open_radio">Open radio</string>
     <string name="carlink_switcher_radio_close">Close</string>
     <string name="carlink_switcher_radio_signal_none">No signal</string>
     <string name="carlink_switcher_radio_signal_weak">Weak signal</string>

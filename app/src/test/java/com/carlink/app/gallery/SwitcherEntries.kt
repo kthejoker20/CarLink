@@ -118,7 +118,7 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
         entry("bar-radio-panel") {
             val since = remember { minutesAgo(7) }
             Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.TOP, temp = "31℉", bar = galleryNowPlaying,
-                panel = ui(since = since).copy(nowPlaying = galleryNowPlaying, outsideTemp = "31℉", recentSongs = galleryRecent))
+                panel = ui(since = since).copy(nowPlaying = galleryNowPlaying, outsideTemp = "31℉", recentSongs = galleryRecent, radioApp = true))
         },
         // Fork: Spotify (or iHeartRadio) playing on the phone: the bar shows its song and the app, no signal.
         entry("bar-phone") {
@@ -128,7 +128,7 @@ internal fun switcherEntries(): List<GalleryEntry> = with(HomeFakes) {
         entry("bar-phone-panel") {
             val since = remember { minutesAgo(7) }
             Scene(Engine.ANDROID_AUTO, SwitcherStatus.OK, At.TOP, temp = "31℉", bar = galleryPhonePlaying,
-                panel = ui(since = since).copy(nowPlaying = galleryPhonePlaying, outsideTemp = "31℉", recentSongs = galleryRecent))
+                panel = ui(since = since).copy(nowPlaying = galleryPhonePlaying, outsideTemp = "31℉", recentSongs = galleryRecent, radioApp = true))
         },
         // Fork: the bar where the disc rested (right, a third down): too little room under it, so the panel keeps its height.
         entry("bar-radio-panel-right") {

@@ -521,6 +521,8 @@ private fun ColumnScope.RadioPage(ui: SwitcherUi, np: NowPlaying, actions: Switc
     Row(Modifier.fillMaxWidth().padding(bottom = (s.gap * RADIO_SCALE)), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy((s.gap * RADIO_SCALE) * 0.6f)) {
         Pill(R.drawable.carlink_ic_home, stringResource(R.string.carlink_switcher_radio_open_carlink), actions::openHome, primary = true)
+        // Fork: back to OpenRadioFM itself (the driver asked), whatever is playing.
+        if (ui.radioApp) Pill(R.drawable.carlink_ic_radio, stringResource(R.string.carlink_switcher_radio_open_radio), actions::openRadio)
         if (ui.otherPhones.isNotEmpty()) {
             Pill(R.drawable.carlink_ic_sync, stringResource(R.string.carlink_home_switch_action), {
                 if (ui.otherPhones.size == 1) actions.askSwitch(ui.otherPhones.first()) else actions.showPage(SwitcherPage.PHONES)
