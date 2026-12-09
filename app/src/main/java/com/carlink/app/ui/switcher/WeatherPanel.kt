@@ -54,6 +54,8 @@ import com.carlink.app.ui.flow.flowText
  */
 /** Fork: the driver could not read the first size in the car: everything on the weather screen is 1.5× that. */
 private const val WEATHER_SCALE = 1.5f
+/** Fork: the forecast's words and numbers, a quarter bigger again (the driver asked); pictures and buttons keep [WEATHER_SCALE]. */
+private const val WEATHER_TEXT = 1.25f
 
 @Composable
 private fun weatherScale(): Float = flowSizes.button / 96.dp * WEATHER_SCALE
@@ -78,7 +80,7 @@ fun WeatherOverlay(ui: WeatherUi, updated: String?, onClose: () -> Unit, radarZo
                 Text(stringResource(R.string.carlink_weather_title) + if (place.isNotBlank()) " · $place" else "",
                     style = flowText((30 * k).sp, FontWeight.Bold), color = c.fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
-                if (updated != null) Text(stringResource(R.string.carlink_weather_updated, updated), style = flowText((18 * k).sp), color = c.dim,
+                if (updated != null) Text(stringResource(R.string.carlink_weather_updated, updated), style = flowText((18 * k * WEATHER_TEXT).sp), color = c.dim,
                     modifier = Modifier.padding(horizontal = 16.dp * k))
                 val x = RoundedCornerShape(16.dp * k)
                 Box(Modifier.size(48.dp * k).clip(x).background(c.hi, x).border(1.dp, c.line, x)
@@ -92,7 +94,7 @@ fun WeatherOverlay(ui: WeatherUi, updated: String?, onClose: () -> Unit, radarZo
             when (ui) {
                 is WeatherUi.Ready -> Row(Modifier.fillMaxSize()) {
                     // Radar, and its zoom under it.
-                    Column(Modifier.weight(0.40f).fillMaxHeight()) {
+                    Column(Modifier.weight(0.36f).fillMaxHeight()) {
                         val r = RoundedCornerShape(20.dp * k)
                         Box(Modifier.weight(1f).fillMaxWidth().clip(r).background(c.hi, r).border(1.dp, c.line, r),
                             contentAlignment = Alignment.Center) { radar(Modifier.fillMaxSize()) }
@@ -100,14 +102,14 @@ fun WeatherOverlay(ui: WeatherUi, updated: String?, onClose: () -> Unit, radarZo
                             Spacer(Modifier.height(6.dp * k))
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 ZoomButton("−", stringResource(R.string.carlink_weather_zoom_out), radarZoom.onOut, k)
-                                Text(radarZoom.label, style = flowText((19 * k).sp), color = c.dim, maxLines = 1,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f))
+                                FitText(radarZoom.label, (19 * k * WEATHER_TEXT), c.dim, Modifier.weight(1f),
+                                    androidx.compose.ui.text.style.TextAlign.Center)
                                 ZoomButton("+", stringResource(R.string.carlink_weather_zoom_in), radarZoom.onIn, k)
                             }
                         }
                     }
-                    Spacer(Modifier.width(20.dp * k))
-                    Column(Modifier.weight(0.60f).fillMaxHeight()) {
+                    Spacer(Modifier.width(14.dp * k))
+                    Column(Modifier.weight(0.64f).fillMaxHeight()) {
                         Label(stringResource(R.string.carlink_weather_hourly), k)
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp * k)) {
                             ui.report.hours.forEach { HourTile(it, k) }
@@ -143,21 +145,39 @@ private fun ZoomButton(symbol: String, label: String, onClick: (() -> Unit)?, k:
     }
 }
 
+/**
+ * Fork: one line at [size] sp, made smaller (down to two thirds) only when it would not fit, so a long
+ * forecast ("Rain And Snow Likely") or "235 miles across" is read whole instead of cut off.
+ */
+@Composable
+private fun FitText(text: String, size: Float, color: androidx.compose.ui.graphics.Color, modifier: Modifier,
+                    align: androidx.compose.ui.text.style.TextAlign? = null) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val room = constraints.maxWidth
+        var fit = size
+        while (fit > size * 0.66f &&
+            measurer.measure(text, flowText(fit.sp), maxLines = 1, softWrap = false).size.width > room) fit -= 0.5f
+        Text(text, style = flowText(fit.sp), color = color, maxLines = 1, softWrap = false,
+            overflow = TextOverflow.Ellipsis, textAlign = align, modifier = Modifier.fillMaxWidth())
+    }
+}
+
 @Composable
 private fun Label(text: String, k: Float) =
-    Text(text.uppercase(), style = flowText((16 * k).sp, FontWeight.SemiBold, tracking = 1.sp), color = flowColors.dim,
-        modifier = Modifier.padding(bottom = 4.dp * k))
+    Text(text.uppercase(), style = flowText((16 * k * WEATHER_TEXT).sp, FontWeight.SemiBold, tracking = 1.sp), color = flowColors.dim,
+        modifier = Modifier.padding(bottom = 2.dp * k))
 
 @Composable
 private fun HourTile(h: HourCast, k: Float) {
     val c = flowColors
     val shape = RoundedCornerShape(16.dp * k)
-    Column(Modifier.width(92.dp * k).clip(shape).background(c.hi, shape).border(1.dp, c.line, shape).padding(vertical = 5.dp * k),
+    Column(Modifier.width(104.dp * k).clip(shape).background(c.hi, shape).border(1.dp, c.line, shape).padding(vertical = 3.dp * k),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(h.time, style = flowText((17 * k).sp), color = c.dim, maxLines = 1)
+        Text(h.time, style = flowText((17 * k * WEATHER_TEXT).sp), color = c.dim, maxLines = 1)
         Text(weatherEmoji(h.short, h.isDay), style = flowText((32 * k).sp, line = 1.1f), maxLines = 1)
-        Text("${h.temp}°", style = flowText((26 * k).sp, FontWeight.Bold), color = c.fg, maxLines = 1)
-        Text(h.precip?.takeIf { it > 0 }?.let { "💧$it%" } ?: " ", style = flowText((15 * k).sp), color = c.dim, maxLines = 1)
+        Text("${h.temp}°", style = flowText((26 * k * WEATHER_TEXT).sp, FontWeight.Bold), color = c.fg, maxLines = 1)
+        Text(h.precip?.takeIf { it > 0 }?.let { "💧$it%" } ?: " ", style = flowText((15 * k * WEATHER_TEXT).sp), color = c.dim, maxLines = 1)
     }
 }
 
@@ -167,13 +187,13 @@ private fun DayRow(d: DayCast, k: Float) {
     val shape = RoundedCornerShape(16.dp * k)
     Row(Modifier.fillMaxWidth().clip(shape).background(c.hi, shape).border(1.dp, c.line, shape).padding(horizontal = 14.dp * k, vertical = 2.dp * k),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(d.name, style = flowText((22 * k).sp, FontWeight.SemiBold), color = c.fg, maxLines = 1, modifier = Modifier.width(96.dp * k))
+        Text(d.name, style = flowText((22 * k * WEATHER_TEXT).sp, FontWeight.SemiBold), color = c.fg, maxLines = 1, modifier = Modifier.width(108.dp * k))
         Text(weatherEmoji(d.short, d.high != null), style = flowText((30 * k).sp), maxLines = 1, modifier = Modifier.width(52.dp * k))
-        Text(d.short, style = flowText((18 * k).sp), color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text(d.precip?.takeIf { it > 0 }?.let { "💧$it%" } ?: "", style = flowText((17 * k).sp), color = c.dim, maxLines = 1,
-            modifier = Modifier.padding(horizontal = 10.dp * k))
-        Text(d.high?.let { "$it°" } ?: "", style = flowText((24 * k).sp, FontWeight.Bold), color = c.fg, maxLines = 1)
-        Text(d.low?.let { " / $it°" } ?: "", style = flowText((22 * k).sp), color = c.dim, maxLines = 1)
+        FitText(d.short, 18 * k * WEATHER_TEXT, c.dim, Modifier.weight(1f))
+        Text(d.precip?.takeIf { it > 0 }?.let { "💧$it%" } ?: "", style = flowText((17 * k * WEATHER_TEXT).sp), color = c.dim, maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp * k))
+        Text(d.high?.let { "$it°" } ?: "", style = flowText((24 * k * WEATHER_TEXT).sp, FontWeight.Bold), color = c.fg, maxLines = 1)
+        Text(d.low?.let { " / $it°" } ?: "", style = flowText((22 * k * WEATHER_TEXT).sp), color = c.dim, maxLines = 1)
     }
 }
 
