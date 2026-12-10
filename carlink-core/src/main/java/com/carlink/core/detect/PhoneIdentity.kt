@@ -38,9 +38,57 @@ object PhoneIdentity {
 
     fun modelName(identifier: String?): String? = models[identifier?.trim()]
 
-    /** [name] as shown: kept unless generic and a session [peer] gave a better one. */
-    fun label(name: String?, peer: PhonePeer?): String? =
-        if (isGeneric(name) && peer != null) iPhoneName(peer.name, peer.model) else name
+    /** [name] as shown: kept unless generic and a session [peer] gave a better one; a coded name is decoded first. */
+    fun label(name: String?, peer: PhonePeer?): String? {
+        val readable = readable(name)
+        return if (isGeneric(readable) && peer != null) iPhoneName(peer.name, peer.model) else readable
+    }
+
+    // Some phones' Bluetooth names reach the stereo as one long base64 run: a block of binary data with the
+    // real name ("Sam's Pixel 9") at the end. Seen on a Pixel 11 Pro XL with an Alps MT8163 stereo.
+    private val coded = Regex("[A-Za-z0-9_+/=-]{24,}")
+
+    /** The readable name inside a coded Bluetooth name, else [name] unchanged. */
+    fun readable(name: String?): String? {
+        val raw = name?.trim() ?: return null
+        if (!coded.matches(raw)) return name
+        val bytes = base64(raw) ?: return name
+        // The longest printable tail (UTF-8 text with at least two letters) is the name.
+        var start = bytes.size
+        while (start > 0 && printable(bytes[start - 1])) start--
+        val tail = String(bytes, start, bytes.size - start, Charsets.UTF_8).trim()
+        // Only when it clearly is binary data plus a name: a control byte before it, and a name with a space
+        // in it ("Sam's Pixel 9"), so a long plain name that happens to be valid base64 is left alone.
+        val binaryBefore = (0 until start).any { bytes[it].toInt() and 0xFF < 0x20 }
+        return tail.takeIf { binaryBefore && it.length >= 5 && ' ' in it && it.count(Char::isLetter) >= 3 } ?: name
+    }
+
+    private fun printable(b: Byte): Boolean = b.toInt() and 0xFF >= 0x20 && b.toInt() != 0x7F
+
+    /** Standard or URL-safe base64, padding optional; null if it is not base64 (no java.util.Base64 below API 26). */
+    private fun base64(s: String): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        var acc = 0
+        var bits = 0
+        for (c in s) {
+            if (c == '=') break
+            val v = when (c) {
+                in 'A'..'Z' -> c - 'A'
+                in 'a'..'z' -> c - 'a' + 26
+                in '0'..'9' -> c - '0' + 52
+                '+', '-' -> 62
+                '/', '_' -> 63
+                else -> return null
+            }
+            acc = (acc shl 6) or v
+            bits += 6
+            if (bits >= 8) {
+                bits -= 8
+                out.write((acc shr bits) and 0xFF)
+            }
+        }
+        return out.toByteArray()
+    }
 
     /** The driver's own device name if it is not generic, else the model's name, else "iPhone". */
     fun iPhoneName(deviceName: String?, model: String?): String =

@@ -38,4 +38,12 @@ class PhoneIdentityTest {
         assertEquals("iPhone 12 mini", PhonePeer("iPhone", "iPhone13,1", "").detail())
         assertNull(PhonePeer("iPhone", "", "").detail())
     }
+    @Test fun codedBluetoothNameIsDecoded() {
+        // Binary data, then the real name, as one base64url run (how a Pixel's name reached an MT8163 stereo).
+        assertEquals("Sam's Pixel 9 Pro", PhoneIdentity.readable("I1ZLOVr8n14AAAAAAAAAKSLdkCYL_tYzAZkdg8Re5_XIF1NhbSdzIFBpeGVsIDkgUHJv"))
+        assertEquals("Sam's Pixel 9 Pro", PhoneIdentity.label("I1ZLOVr8n14AAAAAAAAAKSLdkCYL_tYzAZkdg8Re5_XIF1NhbSdzIFBpeGVsIDkgUHJv", null))
+        // Ordinary names, short codes and non-base64 text stay as they are.
+        listOf("Sam's Pixel 9 Pro", "Galaxy S24", "ABCDEF123456", "Car_Kit-2024_ABCDEFGHIJKLMNOP!", "MyVeryLongPhoneName12345678ABCD", null)
+            .forEach { assertEquals(it, PhoneIdentity.readable(it)) }
+    }
 }
