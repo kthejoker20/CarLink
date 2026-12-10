@@ -590,7 +590,9 @@ private fun ColumnScope.RadioPage(ui: SwitcherUi, np: NowPlaying, actions: Switc
             Spacer(Modifier.width((s.gap * RADIO_SCALE)))
             Box(Modifier.width(1.dp).fillMaxHeight().background(c.line))
             Spacer(Modifier.width((s.gap * RADIO_SCALE)))
-            RecentSongs(ui.recentSongs, Modifier.width(RECENT_WIDTH * rk()).fillMaxHeight())
+            // Fork: the list takes the song's height and never sets it, so the panel no longer grows past
+            // the screen and scrolls (the driver asked).
+            RecentSongs(ui.recentSongs, Modifier.width(RECENT_WIDTH * rk()).then(NoIntrinsicHeight).fillMaxHeight())
         }
     }
     // The saved stations.
@@ -600,16 +602,33 @@ private fun ColumnScope.RadioPage(ui: SwitcherUi, np: NowPlaying, actions: Switc
     }
 }
 
+/** Fork: reports no height of its own to intrinsic measuring, so a row sized by its other children decides it. */
+private val NoIntrinsicHeight = object : androidx.compose.ui.layout.LayoutModifier {
+    override fun androidx.compose.ui.layout.MeasureScope.measure(measurable: androidx.compose.ui.layout.Measurable,
+        constraints: androidx.compose.ui.unit.Constraints): androidx.compose.ui.layout.MeasureResult {
+        val p = measurable.measure(constraints)
+        return layout(p.width, p.height) { p.place(0, 0) }
+    }
+    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(
+        measurable: androidx.compose.ui.layout.IntrinsicMeasurable, width: Int) = 0
+    override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(
+        measurable: androidx.compose.ui.layout.IntrinsicMeasurable, width: Int) = 0
+}
+
 /** Fork: the last songs heard, newest first: a small cover, the title, and the artist with where it played and when. */
 @Composable
 private fun RecentSongs(songs: List<RecentSong>, modifier: Modifier) {
     val c = flowColors
     val context = androidx.compose.ui.platform.LocalContext.current
     val clock = remember { android.text.format.DateFormat.getTimeFormat(context) }
-    Column(modifier) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+    // As many whole rows as the height holds (up to five): none is cut off.
+    val heading = (17 * rk() * 1.5f).dp + (6.dp * rk())
+    val fits = if (maxHeight == Dp.Infinity) 5 else ((maxHeight - heading) / (46.dp * rk())).toInt().coerceIn(1, 5)
+    Column(Modifier.fillMaxSize()) {
         Text(stringResource(R.string.carlink_switcher_recent_songs), style = flowText((17 * rk()).sp, FontWeight.SemiBold), color = c.dim,
             maxLines = 1, modifier = Modifier.padding(bottom = (6.dp * rk())))
-        for (song in songs.take(5)) {
+        for (song in songs.take(fits)) {
             Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 val thumb = (38.dp * rk())
                 Box(Modifier.size(thumb).clip(RoundedCornerShape(thumb * 0.2f)).background(c.hi), contentAlignment = Alignment.Center) {
@@ -631,6 +650,7 @@ private fun RecentSongs(songs: List<RecentSong>, modifier: Modifier) {
             }
         }
     }
+}
 }
 
 /** A top-row pill: icon and words; [primary] is accent-filled. */
