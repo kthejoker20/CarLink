@@ -102,8 +102,10 @@ class AirPlaySession(
     internal var controlBodyBudget = ControlBodyBudget.shared
     internal var encBuf = ByteArray(0)
     internal var deviceBtMac = ""
-    internal val activeStreams = linkedSetOf<Int>()
+    // CarLink: the control thread changes these while close() and the log lines of other threads read them.
+    internal val activeStreams: MutableSet<Int> = java.util.Collections.synchronizedSet(linkedSetOf<Int>())
     @Volatile private var videoControlStreamIds: Set<Long> = emptySet()
+    private val videoControlStreamLock = Any()
 
     /** Counts the iPhone's cluster stream setups; 0 while no cluster stream is up. */
     @Volatile var clusterStream = 0
@@ -130,8 +132,9 @@ class AirPlaySession(
     private var lastResponseNanos = createdNanos
     private val notified = AtomicBoolean(false)
     private var eventServer: ServerSocket? = null
-    private var eventSocket: Socket? = null
-    private var eventCipher: ControlCipher? = null
+    // CarLink: written by the event thread and by teardown, read by every sender under eventWriteLock.
+    @Volatile private var eventSocket: Socket? = null
+    @Volatile private var eventCipher: ControlCipher? = null
     private var eventCseq = 0
     private var pendingNightMode: Boolean? = null
     private val firstTouchSendLogged = AtomicBoolean(false)
@@ -142,6 +145,19 @@ class AirPlaySession(
     private var keepAliveSocket: DatagramSocket? = null
     private var keepAliveThread: Thread? = null
     private val eventWriteLock = Any()
+    // CarLink: a failed event write asks for the session's close; the sender closes after it let go of eventWriteLock.
+    private val eventWriteFailed = AtomicBoolean(false)
+
+    /**
+     * CarLink: runs [block] under [eventWriteLock] and closes the session afterwards when a write in it
+     * failed. close() used to run inside the lock: it calls the media sink and the session listener and
+     * tears the event socket down while runEventRead, which answers under the same lock, lets go of it.
+     */
+    private inline fun <T> eventWrite(block: () -> T): T {
+        val result = synchronized(eventWriteLock) { block() }
+        if (eventWriteFailed.compareAndSet(true, false)) close()
+        return result
+    }
     private val eventThreads = CopyOnWriteArrayList<Thread>()
 
     val host: String = socket.inetAddress?.hostAddress ?: ""
@@ -194,7 +210,7 @@ class AirPlaySession(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        videoControlStreamIds = emptySet()
+        synchronized(videoControlStreamLock) { videoControlStreamIds = emptySet() } // CarLink
         mainScreenToken = null
         clearClusterContent()
         safeClose(socket)
@@ -341,7 +357,7 @@ class AirPlaySession(
     fun showViewArea(index: Int): Boolean =
         sendCommand(AirPlayInfoPlist.viewAreaCommand(index, config.main.viewAreas?.size ?: 1))
 
-    fun sendCommand(command: Map<String, Any?>): Boolean = synchronized(eventWriteLock) {
+    fun sendCommand(command: Map<String, Any?>): Boolean = eventWrite { // CarLink: closes outside the lock
         sendCommandLocked(command)
     }
 
@@ -349,7 +365,7 @@ class AirPlaySession(
      * A message on a video in car remote control session, framed like the iPhone's own: POST /command
      * with X-Apple-StreamID and {params: {data: bplist(message)}}.
      */
-    fun sendRemoteControlMessage(streamId: Long, message: Map<String, Any?>): Boolean = synchronized(eventWriteLock) {
+    fun sendRemoteControlMessage(streamId: Long, message: Map<String, Any?>): Boolean = eventWrite { // CarLink
         sendCommandLocked(
             linkedMapOf("params" to linkedMapOf("data" to BplistCodec.encode(message))),
             "X-Apple-StreamID: $streamId\r\n",
@@ -386,7 +402,7 @@ class AirPlaySession(
             if (!closed.get() && eventSocket === socket) {
                 reportLog(StreamEndDiagnostics.eventCommandFailed(command["type"], error))
             }
-            close()
+            eventWriteFailed.set(true) // CarLink: eventWrite closes once eventWriteLock is released
             false
         }
     }
@@ -451,7 +467,7 @@ class AirPlaySession(
 
         val deadlineNanos = System.nanoTime() + timeoutMillis * NANOS_PER_MILLISECOND
         while (true) {
-            val sent = synchronized(eventWriteLock) {
+            val sent = eventWrite { // CarLink
                 if (eventSocket == null || eventCipher == null) {
                     null
                 } else {
@@ -476,7 +492,7 @@ class AirPlaySession(
         }
     }
 
-    fun setNightMode(night: Boolean): Boolean = synchronized(eventWriteLock) {
+    fun setNightMode(night: Boolean): Boolean = eventWrite { // CarLink
         pendingNightMode = night
         sendPendingNightModeLocked()
     }
@@ -855,12 +871,17 @@ class AirPlaySession(
                         if (videoControl && id != null && id > 2) {
                             // The cap bounds the registry only. A stream is never refused for it: video would stop opening
                             // until CarPlay reconnects. The iPhone tears each stream down by id; a leftover makes the oldest id go.
-                            val tracked = (videoControlStreamIds + id).toList()
-                            if (tracked.size > MAX_VIDEO_CONTROL_STREAMS) {
-                                debugLog("video resource stream forgotten id=${tracked.first()} reason=stream_limit")
+                            // CarLink: one lock for the read and the write, and nothing registered once close() cleared the set.
+                            synchronized(videoControlStreamLock) {
+                                if (!closed.get()) {
+                                    val tracked = (videoControlStreamIds + id).toList()
+                                    if (tracked.size > MAX_VIDEO_CONTROL_STREAMS) {
+                                        debugLog("video resource stream forgotten id=${tracked.first()} reason=stream_limit")
+                                    }
+                                    videoControlStreamIds = tracked.takeLast(MAX_VIDEO_CONTROL_STREAMS).toSet()
+                                    debugLog("video resource stream registered id=$id")
+                                }
                             }
-                            videoControlStreamIds = tracked.takeLast(MAX_VIDEO_CONTROL_STREAMS).toSet()
-                            debugLog("video resource stream registered id=$id")
                         }
                     }
                 }
@@ -936,7 +957,9 @@ class AirPlaySession(
         val types = teardownStreamTypes(decodedBody)
         val tornDownIds = (((decodedBody as? Map<*, *>)?.get("streams") as? List<*>).orEmpty())
             .mapNotNull { ((it as? Map<*, *>)?.get("streamID") as? Number)?.toLong() }.toSet()
-        videoControlStreamIds = if (types == null) emptySet() else videoControlStreamIds - tornDownIds
+        synchronized(videoControlStreamLock) { // CarLink
+            videoControlStreamIds = if (types == null) emptySet() else videoControlStreamIds - tornDownIds
+        }
 
         debugLog(
             "airplay TEARDOWN types=${types ?: "all"} activeBefore=$activeStreams " +
@@ -948,8 +971,9 @@ class AirPlaySession(
         if (types == null || STREAM_TYPE_MAIN_SCREEN in types) mainScreenToken = null
         if (types == null || STREAM_TYPE_ALT_SCREEN in types) clearClusterContent()
         if (types == null) {
-            activeStreams.toList().forEach { media.onTeardown(this, it) }
-            activeStreams.clear()
+            // CarLink: copy and clear in one step; iterating a synchronized set needs its lock.
+            val torn = synchronized(activeStreams) { activeStreams.toList().also { activeStreams.clear() } }
+            torn.forEach { media.onTeardown(this, it) }
         } else {
             types.forEach { type -> if (activeStreams.remove(type)) media.onTeardown(this, type) }
         }
@@ -1045,7 +1069,7 @@ class AirPlaySession(
                 32,
             )
             eventCipher = ControlCipher(readKey, writeKey)
-            synchronized(eventWriteLock) {
+            eventWrite { // CarLink
                 sendPendingNightModeLocked()
             }
             val videoDelivery = videoPlaybackAvailability.setEventReady(true)

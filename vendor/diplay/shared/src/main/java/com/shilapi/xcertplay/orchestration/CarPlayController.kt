@@ -425,6 +425,12 @@ class CarPlayController(
             uiListener?.onCornerMask(session, png, displayWidth)
         }
         override fun onSessionActive(session: AirPlaySession) {
+            // CarLink: this runs on the session's control thread. A session that reports itself active after
+            // close(), or after it ended, must not become the active one: nothing would clear it again.
+            if (closed || session.isClosed) {
+                debugLog("AirPlay session active ignored: closed=$closed sessionClosed=${session.isClosed}")
+                return
+            }
             wiredSessionActive = true
             wiredStartWatchdog?.sessionActive()
             if (config.transport == CarPlayTransport.WIRED) WiredStuckReset.sessionReached() // CarLink
@@ -471,6 +477,13 @@ class CarPlayController(
                 stillActive = { !closed && activeSession === session && !session.isClosed }) { debugLog(it) }
             if (replacement) restoreDashboardContent(session)
             if (config.transport == CarPlayTransport.WIRED) wiredTimeline.mark(WiredStartupTimeline.Milestone.SESSION_ACTIVE) // CarLink
+            // CarLink: close() or the session's end ran on another thread while the lines above marked it active
+            // (its onSessionEnded found another active session and did nothing): undo it here.
+            if (closed || session.isClosed) {
+                debugLog("AirPlay session ended while it became active peer=${session.host}")
+                onSessionEnded(session)
+                return
+            }
             debugLog(
                 "AirPlay session active controller=${session.controllerId ?: "unknown"} " +
                     "peer=${session.host}",
@@ -2421,6 +2434,7 @@ class CarPlayController(
         val session = activeSession ?: return false
         return wirelessConnectionProof.isUsable(
             generation, session, session.hasReceivedAudio, session.hasReceivedMainVideo, screen,
+            streamLost = session.isClosed, // CarLink
         )
     }
 

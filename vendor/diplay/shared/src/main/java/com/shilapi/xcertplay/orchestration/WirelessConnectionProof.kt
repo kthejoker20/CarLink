@@ -77,7 +77,11 @@ internal class WirelessConnectionProof<S : Any> {
      * during the session ([observeScreen], also given [screen] here). A dead session sends neither.
      * Neither is enough once a screen was attached and no frame rendered: a session that plays sound or
      * receives video behind a black screen still fails, even if the user leaves that screen before the
-     * check. Once accepted, the session stays accepted.
+     * check. Once accepted, the session stays accepted while its streams are up.
+     *
+     * CarLink: [streamLost] says the session has lost them (it closed, and its end has not been
+     * reported here yet). That drops the acceptance: before, a session accepted once was still called
+     * usable after it died, until [end] or [clear], and the handoff watchdog kept a dead session.
      */
     @Synchronized fun isUsable(
         generation: Int,
@@ -85,8 +89,14 @@ internal class WirelessConnectionProof<S : Any> {
         audioReceived: Boolean,
         videoReceived: Boolean,
         screen: MainScreenOutput,
+        streamLost: Boolean = false,
     ): Boolean {
         if (this.generation != generation || this.session !== session) return false
+        if (streamLost) {
+            usable = false
+            rendered = false
+            return false
+        }
         observeScreen(generation, session, screen)
         if (rendered || ((audioReceived || videoReceived) && !screenShown)) usable = true
         return usable

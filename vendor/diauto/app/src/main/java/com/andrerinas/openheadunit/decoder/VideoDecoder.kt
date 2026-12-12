@@ -39,6 +39,8 @@ class VideoDecoder(
     companion object {
         private const val TIMEOUT_US = 10000L
         private const val MAX_RESTARTS_WITHOUT_FRAME = 3
+        /** CarLink: how long a requested restart waits for the next frame before it runs without one. */
+        private const val PENDING_RESTART_WAIT_MS = 250L
 
         // sync_stall watchdog tuning. An intermittently slow decoder — one that renders, just not
         // within SYNC_STALL_THRESHOLD_MS — escapes restartsSinceLastFrame's cap, which counts only
@@ -699,6 +701,90 @@ class VideoDecoder(
     private fun scheduleRestart(reason: String) {
         decoderRestartReason = reason
         decoderNeedsRestart = true
+        runPendingRestartWithoutFrames() // CarLink
+    }
+
+    /**
+     * CarLink: the restart the output thread asked for with [scheduleRestart]. Call with the monitor held.
+     * [decode] runs it before the next frame, and [runPendingRestartWithoutFrames] when no frame comes.
+     */
+    private fun runPendingRestartLocked() {
+        AppLog.w("Decoder restart requested: $decoderRestartReason")
+
+        // Track restarts that never produced a single frame for the currently pinned
+        // codec type. A genuinely broken hardware decoder (e.g. an MTK HEVC component
+        // that can't configure at all) will keep failing here forever otherwise. A
+        // session that has already rendered is excluded: the codec type is proven for
+        // this stream, so restarts after a surface swap are warm-up churn, and counting
+        // them walked healthy sessions through the flip and into the permanent latch.
+        if (DecoderRestartPolicy.countsTowardFailure(
+                codecTypePinned,
+                renderedSinceLastStart = lastFrameRenderedMs != 0L,
+                renderedThisSession = renderedThisSession
+            )
+        ) {
+            restartsSinceLastFrame++
+            if (restartsSinceLastFrame >= MAX_RESTARTS_WITHOUT_FRAME) {
+                if (!codecFallbackUsed) {
+                    val fallbackType = if (currentCodecType == CodecType.H264) CodecType.H265 else CodecType.H264
+                    // Don't burn the one-time fallback on a codec type the device has no
+                    // decoder for at all (hw or sw) - e.g. HEVC on a pre-Lollipop device
+                    // with zero HEVC components. That flip is guaranteed to fail again.
+                    if (findBestCodec(fallbackType.mimeType, true) == null) {
+                        AppLog.e("${currentCodecType.displayName} failed $restartsSinceLastFrame times in a row without rendering a frame, and this device has no decoder for ${fallbackType.displayName} either. Giving up to avoid an infinite restart loop.")
+                        decoderPermanentlyFailed = true
+                    } else {
+                        AppLog.e("${currentCodecType.displayName} failed $restartsSinceLastFrame times in a row without rendering a frame. Falling back to ${fallbackType.displayName}.")
+                        currentCodecType = fallbackType
+                        codecFallbackUsed = true
+                        restartsSinceLastFrame = 0
+                    }
+                } else {
+                    AppLog.e("Both codec types failed to render a frame this session. Giving up to avoid an infinite restart loop.")
+                    decoderPermanentlyFailed = true
+                }
+            }
+        } else if (lastFrameRenderedMs != 0L || renderedThisSession) {
+            // Decoder was healthy before this restart, or the session has already proven
+            // the codec type; don't count it against the pin.
+            restartsSinceLastFrame = 0
+        }
+
+        val restartReason = decoderRestartReason ?: "unknown"
+        stop("restart: $restartReason")
+        decoderNeedsRestart = false
+        decoderRestartReason = null
+        onDecoderError?.invoke(restartReason)
+    }
+
+    /**
+     * CarLink: a restart used to wait for the next frame from the phone, and Android Auto sends none while
+     * its picture does not change. A decoder that stalled then stayed stalled, with its codec held and no
+     * keyframe asked for, until something moved on the phone. This runs the pending restart after
+     * [PENDING_RESTART_WAIT_MS] without a frame: the codec is released and [onDecoderError] asks for the
+     * keyframe that starts it again.
+     */
+    private fun runPendingRestartWithoutFrames() {
+        Thread({
+            // Looks again while frames keep arriving: the next one takes the restart, or they stop and this does.
+            var waiting = true
+            while (waiting) {
+                try {
+                    Thread.sleep(PENDING_RESTART_WAIT_MS)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+                synchronized(this) {
+                    if (!decoderNeedsRestart) {
+                        waiting = false // decode() took it
+                    } else if (SystemClock.elapsedRealtime() - lastInputBytesReceivedMs >= PENDING_RESTART_WAIT_MS) {
+                        AppLog.w("Decoder restart pending with no frames arriving; restarting now")
+                        runPendingRestartLocked()
+                        waiting = false
+                    }
+                }
+            }
+        }, "VideoDecoder:PendingRestart").apply { isDaemon = true }.start()
     }
 
     /**
@@ -715,54 +801,7 @@ class VideoDecoder(
             lastInputBytesReceivedMs = SystemClock.elapsedRealtime()
 
             // Check if a restart was requested by output thread
-            if (decoderNeedsRestart) {
-                AppLog.w("Decoder restart requested: $decoderRestartReason")
-
-                // Track restarts that never produced a single frame for the currently pinned
-                // codec type. A genuinely broken hardware decoder (e.g. an MTK HEVC component
-                // that can't configure at all) will keep failing here forever otherwise. A
-                // session that has already rendered is excluded: the codec type is proven for
-                // this stream, so restarts after a surface swap are warm-up churn, and counting
-                // them walked healthy sessions through the flip and into the permanent latch.
-                if (DecoderRestartPolicy.countsTowardFailure(
-                        codecTypePinned,
-                        renderedSinceLastStart = lastFrameRenderedMs != 0L,
-                        renderedThisSession = renderedThisSession
-                    )
-                ) {
-                    restartsSinceLastFrame++
-                    if (restartsSinceLastFrame >= MAX_RESTARTS_WITHOUT_FRAME) {
-                        if (!codecFallbackUsed) {
-                            val fallbackType = if (currentCodecType == CodecType.H264) CodecType.H265 else CodecType.H264
-                            // Don't burn the one-time fallback on a codec type the device has no
-                            // decoder for at all (hw or sw) - e.g. HEVC on a pre-Lollipop device
-                            // with zero HEVC components. That flip is guaranteed to fail again.
-                            if (findBestCodec(fallbackType.mimeType, true) == null) {
-                                AppLog.e("${currentCodecType.displayName} failed $restartsSinceLastFrame times in a row without rendering a frame, and this device has no decoder for ${fallbackType.displayName} either. Giving up to avoid an infinite restart loop.")
-                                decoderPermanentlyFailed = true
-                            } else {
-                                AppLog.e("${currentCodecType.displayName} failed $restartsSinceLastFrame times in a row without rendering a frame. Falling back to ${fallbackType.displayName}.")
-                                currentCodecType = fallbackType
-                                codecFallbackUsed = true
-                                restartsSinceLastFrame = 0
-                            }
-                        } else {
-                            AppLog.e("Both codec types failed to render a frame this session. Giving up to avoid an infinite restart loop.")
-                            decoderPermanentlyFailed = true
-                        }
-                    }
-                } else if (lastFrameRenderedMs != 0L || renderedThisSession) {
-                    // Decoder was healthy before this restart, or the session has already proven
-                    // the codec type; don't count it against the pin.
-                    restartsSinceLastFrame = 0
-                }
-
-                val restartReason = decoderRestartReason ?: "unknown"
-                stop("restart: $restartReason")
-                decoderNeedsRestart = false
-                decoderRestartReason = null
-                onDecoderError?.invoke(restartReason)
-            }
+            if (decoderNeedsRestart) runPendingRestartLocked() // CarLink: also run without a frame, see runPendingRestartWithoutFrames
 
             if (decoderPermanentlyFailed) return
 

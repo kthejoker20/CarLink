@@ -2040,8 +2040,17 @@ private class AudioRenderer(
     private var musicVolume: MusicVolume? = null
     private var mediaStartReported = false
     private var playbackStartedNs = 0L
-    /** The clock of the stall and media-start checks; tests replace it. */
+    /**
+     * The clock of the stall and media-start checks; tests replace it.
+     * CarLink: a packet's arrival and a write's start are read from it once and that reading is used for
+     * everything timed from that moment (before, the stall watch and the arrival/write statistics each read
+     * a clock of their own for the same instant). The echo reference and the clock trim stay on
+     * System.nanoTime: they are compared with the microphone's and the AudioTrack's own timestamps.
+     */
     private var nanoTime: () -> Long = System::nanoTime
+    // CarLink: close() and the network thread pause or flush the track while the worker may release or replace it.
+    // Held only around those quick calls, never around a blocking write, so close() still never waits for the worker.
+    private val trackTeardownLock = Any()
     private var diagnosticStage = "starting"
     private var lastDecoderOutputMetadata: String? = null
     private var decoderOutputReports = 0
@@ -2056,7 +2065,7 @@ private class AudioRenderer(
     }
 
     fun submit(rtp: ByteArray, sample: Int) {
-        val now = System.nanoTime()
+        val now = nanoTime() // CarLink: one reading for the arrival statistics, the stall watch and the lag guard
         if (started) {
             packetsReceived.incrementAndGet()
             val previous = lastArrivalNs.getAndSet(now)
@@ -2067,7 +2076,7 @@ private class AudioRenderer(
                 newestRtpSample = sample
                 newestRtpSampleKnown = true
             }
-            trackStall?.packetArrived(nanoTime(), ::interruptBlockedWrite)
+            trackStall?.packetArrived(now, ::interruptBlockedWrite)
             // Hold short Wi-Fi bursts intact. If compressed audio remains >1.5s behind for
             // another 1.5s, skip only stale undecoded packets to catch up to the live song.
             val removed = mediaLagGuard?.recover(queue, newestRtpSample, AudioPacket::sample, now) ?: 0
@@ -2134,9 +2143,11 @@ private class AudioRenderer(
      * track; both paths are idempotent.
      */
     private fun stopTrackNow() {
-        val current = track ?: return
-        runCatching { current.pause() }
-        runCatching { current.flush() }
+        synchronized(trackTeardownLock) { // CarLink: not while the worker releases or replaces it
+            val current = track ?: return
+            runCatching { current.pause() }
+            runCatching { current.flush() }
+        }
     }
 
     private fun run() {
@@ -2734,9 +2745,9 @@ private class AudioRenderer(
             } else {
                 minOf(length - written, PREBUFFER_WRITE_CHUNK_BYTES)
             }
-            val writeStarted = System.nanoTime()
+            val writeStarted = nanoTime() // CarLink: the write's one start time, also the stall watch's
             val stallWatch = trackStall?.takeIf { playbackStarted }
-            val stallStartNs = if (stallWatch != null) nanoTime() else 0L
+            val stallStartNs = if (stallWatch != null) writeStarted else 0L
             stallWatch?.writeStarted()
             diagnosticStage = "track-write"
             val count = try {
@@ -2744,7 +2755,7 @@ private class AudioRenderer(
             } finally {
                 stallWatch?.writeEnded()
             }
-            maxWriteMs = maxOf(maxWriteMs, (System.nanoTime() - writeStarted) / 1_000_000L)
+            maxWriteMs = maxOf(maxWriteMs, (nanoTime() - writeStarted) / 1_000_000L)
             if (count < 0) {
                 writeErrorsThisWindow++
                 lastWriteErrorCode = count
@@ -2791,6 +2802,9 @@ private class AudioRenderer(
     }
 
     private fun startPlayback(track: AudioTrack) {
+        // CarLink: close() paused and flushed this track on its own thread; the write that was in flight then must
+        // not start it again with what it still delivered (the old song's tail over the next stream).
+        if (!running) return
         diagnosticStage = "track-play"
         underrunsAtPlaybackStart = track.underrunCount
         headAtPlaybackStart = track.playbackHeadPosition
@@ -2822,7 +2836,7 @@ private class AudioRenderer(
         if (!running) return
         reportStall(stall)
         // As in close(): quick calls that never wait for the worker.
-        if (stall.rebuild) runCatching { track?.pause() }
+        if (stall.rebuild) synchronized(trackTeardownLock) { runCatching { track?.pause() } } // CarLink
     }
 
     private fun reportStall(stall: MediaTrackStall.Stall) {
@@ -2899,7 +2913,7 @@ private class AudioRenderer(
         reopenAmbient(rebuilt ?: old)
         if (recreated) {
             audioFocusCoordinator.replace(old, rebuilt!!)
-            runCatching { old.release() }
+            synchronized(trackTeardownLock) { runCatching { old.release() } } // CarLink
         } else {
             statsLastUnderruns = runCatching { old.underrunCount }.getOrDefault(0)
         }
@@ -3150,6 +3164,8 @@ private class AudioRenderer(
                 // Best effort.
             }
         }
+        // CarLink: under the lock close() pauses and flushes with, so neither reaches a track being released.
+        synchronized(trackTeardownLock) {
         val track = track
         this.track = null
         if (track != null) {
@@ -3170,6 +3186,7 @@ private class AudioRenderer(
             } catch (_: Exception) {
                 // Best effort.
             }
+        }
         }
     }
 

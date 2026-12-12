@@ -75,6 +75,11 @@ Java_com_andrerinas_openheadunit_connection_UsbNative_nativeWrite(JNIEnv *env, j
         LOGE("nativeWrite: handle is NULL");
         return -1;
     }
+    /* CarLink: a null array crashed in GetArrayLength, and a negative length went to libusb as a huge one. */
+    if (!data || length < 0) {
+        LOGE("nativeWrite: no data or a negative length (%d)", length);
+        return -2;
+    }
     jsize array_len = (*env)->GetArrayLength(env, data);
     if (length > array_len) {
         length = array_len;
@@ -106,7 +111,8 @@ Java_com_andrerinas_openheadunit_connection_UsbNative_nativeRead(JNIEnv *env, jo
         LOGE("nativeRead: handle is NULL");
         return -1;
     }
-    void *buffer = (*env)->GetDirectBufferAddress(env, jbuf);
+    /* CarLink: a null buffer object is not a direct buffer either. */
+    void *buffer = jbuf ? (*env)->GetDirectBufferAddress(env, jbuf) : NULL;
     if (!buffer) {
         LOGE("nativeRead: GetDirectBufferAddress returned NULL");
         return -2;
@@ -117,6 +123,11 @@ Java_com_andrerinas_openheadunit_connection_UsbNative_nativeRead(JNIEnv *env, jo
         return -3;
     }
     
+    /* CarLink: libusb takes an int length; a larger buffer is read up to that. */
+    if (capacity > 0x7fffffffLL) {
+        capacity = 0x7fffffffLL;
+    }
+
     int transferred = 0;
     int r = libusb_bulk_transfer(handle, (unsigned char)endpoint, (unsigned char *)buffer, (int)capacity, &transferred, timeout);
     
@@ -167,11 +178,16 @@ Java_com_andrerinas_openheadunit_connection_UsbNative_accModeSwitch(JNIEnv *env,
     libusb_device_handle *handle = (libusb_device_handle *)handle_ptr;
     if (!handle) return -1;
     
-    unsigned char protocol_bytes[2];
+    unsigned char protocol_bytes[2] = {0, 0};
     int r = libusb_control_transfer(handle, 0xC0, 51, 0, 0, protocol_bytes, 2, 1000);
     if (r < 0) {
         LOGE("accModeSwitch: Failed to get protocol version: %d", r);
         return r;
+    }
+    /* CarLink: a short answer left the version bytes unset, and whatever the stack held was read as the version. */
+    if (r < 2) {
+        LOGE("accModeSwitch: Protocol version answer was %d bytes, not 2", r);
+        return -2;
     }
     int protocol = (protocol_bytes[1] << 8) | protocol_bytes[0];
     LOGI("accModeSwitch: Protocol version is %d", protocol);

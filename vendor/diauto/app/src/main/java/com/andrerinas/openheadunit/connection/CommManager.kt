@@ -171,6 +171,25 @@ class CommManager(
      * device is fully closed before `openDevice()` is called on it again.
      */
     @Volatile private var _disconnectJob: kotlinx.coroutines.Job? = null
+    private val disconnectJobLock = Any() // CarLink
+
+    /**
+     * CarLink: starts [doDisconnect] and makes its job the one `connect` and [awaitDisconnectComplete]
+     * wait for. The job also waits for the one before it. Two teardowns overlap whenever the transport
+     * quits during a disconnect ([transportedQuited] from `AapTransport.stop`): the second finds nothing
+     * left to close and finishes at once, and as the newest job it used to be the only one waited for,
+     * so the next connect started while the first was still closing the socket and the decoders.
+     */
+    private fun launchDisconnect(sendByeBye: Boolean): kotlinx.coroutines.Job = synchronized(disconnectJobLock) {
+        val previous = _disconnectJob?.takeIf { it.isActive }
+        _scope.launch {
+            try {
+                doDisconnect(sendByeBye)
+            } finally {
+                previous?.join()
+            }
+        }.also { _disconnectJob = it }
+    }
 
     // Whether the session now ending ever completed its handshake, and how many sessions in a row
     // have completed one and then carried no video at all. See VideoStarvationPolicy.
@@ -559,7 +578,7 @@ class CommManager(
         // ends with it: the next one is announced for the window as it is by then.
         HeadUnitScreenConfig.endSession()
         // Transport already quit on its own — no ByeByeRequest needed (connection is dead).
-        _disconnectJob = _scope.launch { doDisconnect(sendByeBye = false) }
+        launchDisconnect(sendByeBye = false) // CarLink
         if (settings.killOnDisconnect) {
             context.sendBroadcast(android.content.Intent("com.andrerinas.openheadunit.ACTION_FINISH_ACTIVITIES").apply {
                 setPackage(context.packageName)
@@ -639,15 +658,18 @@ class CommManager(
         }
 
         // 4. De-duplication: one press reaches us from several delivery paths at once.
-        val state = keyStates[logicalCode] ?: KeyDebouncePolicy.KeyState()
-        val decision = KeyDebouncePolicy.decide(
-            state = state,
-            isPress = isPress,
-            downTime = downTime,
-            isMediaKey = isMedia,
-            now = SystemClock.elapsedRealtime()
-        )
-        keyStates[logicalCode] = decision.state
+        // CarLink: those paths are different threads (key dispatch, broadcasts, the media session), and the
+        // disconnect clears the map on a fourth: one lock around the read, the decision and the write.
+        val decision = synchronized(keyStates) {
+            val state = keyStates[logicalCode] ?: KeyDebouncePolicy.KeyState()
+            KeyDebouncePolicy.decide(
+                state = state,
+                isPress = isPress,
+                downTime = downTime,
+                isMediaKey = isMedia,
+                now = SystemClock.elapsedRealtime()
+            ).also { keyStates[logicalCode] = it.state }
+        }
 
         if (!decision.forward) {
             AppLog.v("CommManager: Dropping key $logicalCode (isPress=$isPress, src=$source) - ${decision.dropReason}")
@@ -849,7 +871,7 @@ class CommManager(
         if (isUserExit) {
             _transport?.wasUserExit = true
         }
-        _disconnectJob = _scope.launch { doDisconnect(sendByeBye) }
+        launchDisconnect(sendByeBye) // CarLink
         if (settings.killOnDisconnect) {
             context.sendBroadcast(android.content.Intent("com.andrerinas.openheadunit.ACTION_FINISH_ACTIVITIES").apply {
                 setPackage(context.packageName)
@@ -902,7 +924,7 @@ class CommManager(
         val connection = _connection
         _transport = null
         _connection = null
-        keyStates.clear()
+        synchronized(keyStates) { keyStates.clear() } // CarLink
         btMediaLinkCached = null
         btMediaLinkCheckedAt = null
         // Counts frames over the whole session rather than reading lastFrameRenderedMs, which the
@@ -986,8 +1008,13 @@ class CommManager(
         // CarLink: except an orderly end (the head unit itself shutting down): clean, so the host
         // does not show it as a dropped link and start reconnecting while the screen goes dark.
         _connectionState.value = ConnectionState.Disconnected(isClean = orderly, isUserExit = false)
-        val job = _scope.launch { doDisconnect(sendByeBye = true) }
-        _disconnectJob = job
+        val job = launchDisconnect(sendByeBye = true) // CarLink
+        // CarLink: the wait is for a caller with its own thread. On the main thread it would freeze the
+        // projection for up to [timeoutMs] (and the ByeBye's own 150 ms sleep): the teardown still runs.
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            AppLog.w("CommManager: disconnectForLinkLoss called on the main thread; not waiting for the teardown")
+            return
+        }
         runBlocking { withTimeoutOrNull(timeoutMs) { job.join() } }
     }
 

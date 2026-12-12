@@ -18,6 +18,7 @@ class FfmpegHevcDecoder(
     val isStarted: Boolean
         get() = nativeHandle != 0L
 
+    @Synchronized // CarLink
     fun start(): Boolean {
         if (!libraryLoaded) {
             AppLog.e("FFmpeg HEVC decoder native library is not loaded")
@@ -42,12 +43,16 @@ class FfmpegHevcDecoder(
         return true
     }
 
+    // CarLink: decode and stop share the monitor. stop() frees the native decoder; a decode still inside it on
+    // another thread, or one that read the handle just before, would run on freed memory.
+    @Synchronized
     fun decode(buffer: ByteArray, offset: Int, size: Int): Int {
         val handle = nativeHandle
         if (handle == 0L) return 0
         return nativeDecode(handle, buffer, offset, size, SystemClock.elapsedRealtimeNanos() / 1000L)
     }
 
+    @Synchronized // CarLink
     fun stop() {
         val handle = nativeHandle
         nativeHandle = 0

@@ -393,6 +393,23 @@ class GlProjectionView(context: Context) : GLSurfaceView(context), IProjectionVi
                     completed.await()
                 }
                 accepted[0]
+            } catch (e: InterruptedException) {
+                // CarLink: the planes are the native decoder's own memory, freed as soon as this returns. An
+                // interrupted wait used to return while the GL thread could still be reading them: take the
+                // upload back if it has not begun, else wait it out, then hand the interrupt on.
+                if (!state.compareAndSet(directPending, directCancelled)) {
+                    var done = false
+                    while (!done) {
+                        try {
+                            completed.await()
+                            done = true
+                        } catch (_: InterruptedException) {
+                            // Keep waiting: the upload is running.
+                        }
+                    }
+                }
+                Thread.currentThread().interrupt()
+                false
             } catch (e: Exception) {
                 AppLog.w("GlProjectionView: direct YUV upload unavailable: ${e.message}")
                 false

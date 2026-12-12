@@ -132,6 +132,21 @@ class WirelessConnectionProofTest {
         assertTrue(proof.isUsable(1, session, audioReceived = true, videoReceived = false, screen = SHOWN))
     }
 
+    // CarLink: the acceptance does not outlive the session's streams.
+    @Test fun anAcceptedSessionIsNoLongerUsableOnceItsStreamsAreLost() {
+        val session = Any()
+        val proof = WirelessConnectionProof<Any>()
+        proof.begin(1) {}
+        proof.activate(1, session)
+        proof.rendered(1, session)
+        assertTrue(proof.isUsable(1, session, audioReceived = true, videoReceived = true, screen = SHOWN))
+        // The session closed; its end has not reached the proof yet.
+        assertFalse(proof.isUsable(1, session, audioReceived = false, videoReceived = false, screen = SHOWN, streamLost = true))
+        assertFalse(proof.hasRenderedFrame(1))
+        // Asked again without the loss, nothing brings the old acceptance back.
+        assertFalse(proof.isUsable(1, session, audioReceived = false, videoReceived = false, screen = SHOWN))
+    }
+
     @Test fun acceptanceBelongsToOneSessionAndGeneration() {
         val first = Any()
         val second = Any()

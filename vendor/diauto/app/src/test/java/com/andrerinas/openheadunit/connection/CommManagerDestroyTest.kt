@@ -5,7 +5,9 @@ import android.content.Context
 import com.andrerinas.openheadunit.decoder.AudioDecoder
 import com.andrerinas.openheadunit.decoder.VideoDecoder
 import com.andrerinas.openheadunit.utils.Settings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -95,13 +97,33 @@ class CommManagerDestroyTest {
             phone.use {
                 manager.connect(car)
                 // disconnectForLinkLoss is the same launch on the same scope (a link going away).
-                manager.disconnectForLinkLoss(5_000)
+                // Off the main thread, as its one caller (AapService's link-loss thread) runs it: there it waits.
+                withContext(Dispatchers.IO) { manager.disconnectForLinkLoss(5_000) }
                 assertTrue("the link-loss teardown closes the socket", car.isClosed)
                 assertEquals(
                     "and leaves the manager disconnected",
                     CommManager.ConnectionState.Disconnected(isClean = false, isUserExit = false),
                     manager.connectionState.value
                 )
+            }
+        }
+    }
+
+    /** CarLink: asked for on the main thread, the teardown still runs, but the main thread is not held for it. */
+    @Test fun aLinkLossTeardownOnTheMainThreadDoesNotWaitButStillCloses() = runBlocking {
+        val manager = manager()
+        ServerSocket(0, 1, loopback).use { server ->
+            val (car, phone) = server.dial()
+            phone.use {
+                manager.connect(car)
+                manager.disconnectForLinkLoss(5_000) // Robolectric runs the test on the main looper's thread
+                assertEquals(
+                    "disconnected at once",
+                    CommManager.ConnectionState.Disconnected(isClean = false, isUserExit = false),
+                    manager.connectionState.value
+                )
+                withTimeout(5_000) { manager.awaitDisconnectComplete() }
+                assertTrue("the teardown ran behind it and closed the socket", car.isClosed)
             }
         }
     }
@@ -113,7 +135,7 @@ class CommManagerDestroyTest {
             val (car, phone) = server.dial()
             phone.use {
                 manager.connect(car)
-                manager.disconnectForLinkLoss(5_000, orderly = true)
+                withContext(Dispatchers.IO) { manager.disconnectForLinkLoss(5_000, orderly = true) }
                 assertTrue("the teardown closes the socket", car.isClosed)
                 assertEquals(
                     CommManager.ConnectionState.Disconnected(isClean = true, isUserExit = false),

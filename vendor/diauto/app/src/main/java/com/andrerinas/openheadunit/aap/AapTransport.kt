@@ -175,9 +175,15 @@ class AapTransport(
         // CarLink (open-headunit ae83901e): a record that was encrypted but not sent leaves the phone's
         // TLS stream one record behind for good, so the session ends here instead of failing on every
         // later write (#96: "SSL Encrypt failed: SSL_write" every 1.5 s until the stall deadline).
-        if (result < 0) quit()
+        // CarLink: not quit() from here. This callback runs on the send thread, and quit() stops that thread's
+        // looper, waits up to a second for the poll thread and releases the TLS state while this callback is still
+        // on the stack. Its own short thread does it, once: later queued messages fail on the latched writer too.
+        if (result < 0 && sendFailureQuitPosted.compareAndSet(false, true)) {
+            Thread({ quit() }, "AapTransport:SendFailureQuit").apply { isDaemon = true }.start()
+        }
         return@Callback true
     }
+    private val sendFailureQuitPosted = java.util.concurrent.atomic.AtomicBoolean(false) // CarLink
 
     val isAlive: Boolean
         get() = pollThread?.isAlive ?: false

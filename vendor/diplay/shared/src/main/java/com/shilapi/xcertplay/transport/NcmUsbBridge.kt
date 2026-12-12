@@ -322,7 +322,27 @@ class NcmUsbBridge internal constructor(
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             }
+            // CarLink: the wait above is bounded, and it ends early when this thread is interrupted. A writer
+            // still inside bulkTransfer must not have the connection closed under it, so the release moves to
+            // a thread that waits for the writer's own end (its transfer has a timeout) and close() returns.
+            if (writerThread.isAlive) {
+                runCatching { onDiagnostic("NCM bulk-out transfer still in flight at close; the USB release waits for it") }
+                Thread({
+                    try {
+                        writerThread.join()
+                    } catch (_: InterruptedException) {
+                        // Nothing interrupts this thread; release anyway.
+                    }
+                    releaseUsb(requestToClose, statusToClose)
+                }, "ncm-close").apply { isDaemon = true }.start()
+                return
+            }
         }
+        releaseUsb(requestToClose, statusToClose)
+    }
+
+    /** CarLink: close()'s release of the interfaces, requests and connection, once no bulk-out transfer is in flight. */
+    private fun releaseUsb(requestToClose: UsbRequest?, statusToClose: UsbRequest?) {
         for (usbInterface in claimedInterfaces.asReversed()) {
             try {
                 connection.releaseInterface(usbInterface)

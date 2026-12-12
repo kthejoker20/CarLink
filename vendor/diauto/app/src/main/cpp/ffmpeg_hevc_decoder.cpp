@@ -138,12 +138,9 @@ public:
             sws_freeContext(yuvSwsContext);
             yuvSwsContext = nullptr;
         }
-        if (rgbaBuffer != nullptr) {
-            av_freep(&rgbaBuffer);
-        }
-        if (yuvBuffer != nullptr) {
-            av_freep(&yuvBuffer);
-        }
+        // CarLink: the sizes go with the buffers, so nothing reads a freed buffer as "already the right size".
+        dropRgbaBuffer();
+        dropYuvBuffer();
         if (rgbaFrame != nullptr) {
             av_frame_free(&rgbaFrame);
         }
@@ -170,6 +167,37 @@ public:
     }
 
 private:
+    // CarLink: frees the conversion buffer and clears what pointed into it. The frame's plane pointers and the
+    // remembered size used to outlive the buffer: after a failed re-allocation, a later frame of the old size
+    // passed the "same size" check and was converted into freed (or smaller) memory.
+    void dropRgbaBuffer() {
+        if (rgbaBuffer != nullptr) {
+            av_freep(&rgbaBuffer);
+        }
+        rgbaWidth = 0;
+        rgbaHeight = 0;
+        if (rgbaFrame != nullptr) {
+            for (int i = 0; i < AV_NUM_DATA_POINTERS; ++i) {
+                rgbaFrame->data[i] = nullptr;
+                rgbaFrame->linesize[i] = 0;
+            }
+        }
+    }
+
+    void dropYuvBuffer() {
+        if (yuvBuffer != nullptr) {
+            av_freep(&yuvBuffer);
+        }
+        yuvWidth = 0;
+        yuvHeight = 0;
+        if (yuvFrame != nullptr) {
+            for (int i = 0; i < AV_NUM_DATA_POINTERS; ++i) {
+                yuvFrame->data[i] = nullptr;
+                yuvFrame->linesize[i] = 0;
+            }
+        }
+    }
+
     int receiveFrames(JNIEnv* env) {
         int rendered = 0;
         while (true) {
@@ -192,12 +220,10 @@ private:
     }
 
     bool ensureRgbaBuffer(int width, int height) {
-        if (width <= 0 || height <= 0) return false;
+        if (width <= 0 || height <= 0 || rgbaFrame == nullptr) return false;
         if (rgbaBuffer != nullptr && rgbaWidth == width && rgbaHeight == height) return true;
 
-        if (rgbaBuffer != nullptr) {
-            av_freep(&rgbaBuffer);
-        }
+        dropRgbaBuffer(); // CarLink
 
         const int bufferSize = av_image_get_buffer_size(AV_PIX_FMT_RGBA, width, height, 1);
         if (bufferSize <= 0) {
@@ -216,6 +242,7 @@ private:
                 width,
                 height,
                 1) < 0) {
+            dropRgbaBuffer(); // CarLink
             return false;
         }
 
@@ -227,6 +254,13 @@ private:
     bool renderFrame(JNIEnv* env) {
         const int width = frame->width > 0 ? frame->width : codecContext->width;
         const int height = frame->height > 0 ? frame->height : codecContext->height;
+
+        // CarLink: a frame the decoder handed over without a picture (no format, no size or no first plane,
+        // as after a broken reference) is refused here; the converters below read its planes unchecked.
+        if (width <= 0 || height <= 0 || frame->format < 0 || frame->data[0] == nullptr || frame->linesize[0] <= 0) {
+            LOGE("Decoded frame is not usable: %dx%d format=%d", width, height, frame->format);
+            return false;
+        }
 
         if (callback != nullptr) {
             logYuvFrameFormat(width, height);
@@ -276,8 +310,17 @@ private:
             LOGE("ANativeWindow_lock failed");
             return false;
         }
+        // CarLink: the copy below writes 4 bytes a pixel. A window that kept another format (the geometry
+        // request above can be refused, e.g. RGB_565 at 2 bytes a pixel) or handed out no memory would be
+        // written past its end.
+        if (windowBuffer.bits == nullptr ||
+            (windowBuffer.format != WINDOW_FORMAT_RGBA_8888 && windowBuffer.format != WINDOW_FORMAT_RGBX_8888)) {
+            LOGE("Window buffer is not 32-bit RGBA: format=%d", windowBuffer.format);
+            ANativeWindow_unlockAndPost(window);
+            return false;
+        }
 
-        const int copyWidth = std::min(width, windowBuffer.width);
+        const int copyWidth = std::min(std::min(width, windowBuffer.width), windowBuffer.stride); // CarLink: never wider than a row
         const int copyHeight = std::min(height, windowBuffer.height);
         auto* dst = static_cast<uint8_t*>(windowBuffer.bits);
         const auto* src = rgbaFrame->data[0];
@@ -331,9 +374,20 @@ private:
             outputFrame = yuvFrame;
         }
 
-        jobject yBuffer = env->NewDirectByteBuffer(outputFrame->data[0], outputFrame->linesize[0] * height);
-        jobject uBuffer = env->NewDirectByteBuffer(outputFrame->data[1], outputFrame->linesize[1] * (height / 2));
-        jobject vBuffer = env->NewDirectByteBuffer(outputFrame->data[2], outputFrame->linesize[2] * (height / 2));
+        // CarLink: all three planes must be there with a forward stride before Java gets buffers over them:
+        // a null plane or a negative stride made a ByteBuffer over memory that is not the frame's.
+        for (int plane = 0; plane < 3; ++plane) {
+            if (outputFrame->data[plane] == nullptr || outputFrame->linesize[plane] <= 0) {
+                LOGE("YUV plane %d is not usable (stride %d)", plane, outputFrame->linesize[plane]);
+                return false;
+            }
+        }
+
+        // The buffers are valid only until this call returns: the frame is unreferenced (or converted over)
+        // right after. The Java side uploads or copies them before it answers (GlProjectionView).
+        jobject yBuffer = env->NewDirectByteBuffer(outputFrame->data[0], static_cast<jlong>(outputFrame->linesize[0]) * height);
+        jobject uBuffer = env->NewDirectByteBuffer(outputFrame->data[1], static_cast<jlong>(outputFrame->linesize[1]) * (height / 2));
+        jobject vBuffer = env->NewDirectByteBuffer(outputFrame->data[2], static_cast<jlong>(outputFrame->linesize[2]) * (height / 2));
         if (yBuffer == nullptr || uBuffer == nullptr || vBuffer == nullptr) {
             if (yBuffer != nullptr) env->DeleteLocalRef(yBuffer);
             if (uBuffer != nullptr) env->DeleteLocalRef(uBuffer);
@@ -352,10 +406,17 @@ private:
             outputFrame->linesize[1],
             vBuffer,
             outputFrame->linesize[2]);
+        // CarLink: an exception from the callback is cleared here. Left pending, it surfaced from nativeDecode
+        // after more JNI calls had run with it pending, and the frame counted as refused either way.
+        const bool threw = env->ExceptionCheck();
+        if (threw) {
+            env->ExceptionDescribe();
+            env->ExceptionClear();
+        }
         env->DeleteLocalRef(yBuffer);
         env->DeleteLocalRef(uBuffer);
         env->DeleteLocalRef(vBuffer);
-        return accepted == JNI_TRUE && !env->ExceptionCheck();
+        return accepted == JNI_TRUE && !threw;
     }
 
     void logYuvFrameFormat(int width, int height) {
@@ -375,12 +436,11 @@ private:
     }
 
     bool ensureYuv420Frame(int width, int height) {
+        if (width <= 0 || height <= 0) return false;
         if (yuvFrame != nullptr && yuvBuffer != nullptr && yuvWidth == width && yuvHeight == height) {
             return true;
         }
-        if (yuvBuffer != nullptr) {
-            av_freep(&yuvBuffer);
-        }
+        dropYuvBuffer(); // CarLink
         if (yuvFrame == nullptr) {
             yuvFrame = av_frame_alloc();
             if (yuvFrame == nullptr) {
@@ -403,6 +463,7 @@ private:
                 width,
                 height,
                 1) < 0) {
+            dropYuvBuffer(); // CarLink
             return false;
         }
         yuvWidth = width;
