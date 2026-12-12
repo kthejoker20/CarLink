@@ -48,8 +48,11 @@ internal class AapReadMultipleMessages(
 
         try {
             if (fifo.remaining() < size) {
-                AppLog.w("AapRead: FIFO overflow! Size: $size, Remaining: ${fifo.remaining()}. Clearing buffer.")
+                // CarLink: clearing dropped the first part of a message and kept reading; the rest of it was then
+                // parsed as a header. Bytes that cannot be kept end the session, like every other lost framing.
+                AppLog.e("AapRead: FIFO overflow! Size: $size, Remaining: ${fifo.remaining()}. Disconnecting to resync.")
                 fifo.clear()
+                return -1
             }
             fifo.put(recvBuffer, 0, size)
             processBulk()
@@ -59,8 +62,14 @@ internal class AapReadMultipleMessages(
             fifo.clear()
             return -1
         } catch (e: Exception) {
-            AppLog.e("AapRead: Error in processBulk: ${e.message}")
-            fifo.clear() // Hard reset on error
+            // CarLink: decrypt and handler errors are caught per message inside processBulk, so what arrives here
+            // is the framing itself failing (impossible flags, an impossible length, a short buffer). Clearing the
+            // FIFO and reading on threw away the start of whatever message was half received and parsed its tail
+            // as a header, corrupting every message after it: end the session to resync, as the single-message
+            // reader does.
+            AppLog.e("AapRead: the stream is no longer framed (${e.javaClass.simpleName}: ${e.message}). Disconnecting to resync.", e)
+            fifo.clear()
+            return -1
         }
         return 0
     }
@@ -92,9 +101,8 @@ internal class AapReadMultipleMessages(
             }
 
             if (recvHeader.enc_len > msgBuffer.size || recvHeader.enc_len < 0) {
-                AppLog.e("AapRead: Invalid message length (${recvHeader.enc_len}). Resetting FIFO.")
-                fifo.clear()
-                return 
+                AppLog.e("AapRead: Invalid message length (${recvHeader.enc_len}).")
+                throw java.io.IOException("Impossible AAP message length ${recvHeader.enc_len}") // CarLink: ends the session in doRead
             }
 
             if (fifo.remaining() < recvHeader.enc_len) {

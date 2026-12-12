@@ -342,6 +342,7 @@ internal class AapVideo(
         // be closed, or a session that ends mid-frame leaves the next one's first fragments looking
         // like a truncation.
         assembler.reset()
+        messageBuffer.clear() // CarLink: the bytes of a frame cut off by the session's end must not start the next session's first frame
         lastAnomalyReportMs = 0L
     }
 }

@@ -253,6 +253,7 @@ internal class AapAudio(
 
     fun releaseAllFocus() {
         AppLog.i("AapAudio: Releasing all audio focus.")
+        synchronized(playbackFocusLock) { // CarLink: not between a start's check and its focus request
         synchronized(activeAudioChannels) { activeAudioChannels.clear() }
         // The latch is a property of one connection, not of the head unit: re-arm it so a session
         // that reconnects with Bluetooth off gets the car-radio behaviour back.
@@ -272,6 +273,7 @@ internal class AapAudio(
             @Suppress("DEPRECATION")
             legacyPlaybackFocusListener?.let { audioManager.abandonAudioFocus(it) }
             legacyPlaybackFocusListener = null
+        }
         }
     }
 
@@ -321,6 +323,10 @@ internal class AapAudio(
         onAudioPlaybackStarted(channel)
     }
 
+    // CarLink: orders the focus decisions (acquire, release, release all) and their calls among each other. Not the
+    // set's lock: the binder calls stay outside that one, as upstream intends.
+    private val playbackFocusLock = Any()
+
     private fun onAudioPlaybackStarted(channel: Int) {
         if (staticAudioFocus || !enableAudioSink || !Channel.isAudio(channel)) return
 
@@ -353,11 +359,20 @@ internal class AapAudio(
         // radio) a permanent AUDIOFOCUS_LOSS, so they stop and do NOT resume when we later
         // abandon focus. TRANSIENT sends AUDIOFOCUS_LOSS_TRANSIENT so they pause and resume
         // once AA audio stops and we release focus.
-        AppLog.i("AapAudio: AA audio started (${Channel.name(channel)}) - acquiring transient system audio focus " +
-                "(mode=$playbackFocusMode, bluetoothMedia=$btMediaLinkActive)")
-        focusAcquiredAtMs = SystemClock.elapsedRealtime()
-        holdingPlaybackFocus = true
-        requestPlaybackFocus()
+        // CarLink: the Bluetooth probe above ran outside every lock. The session's end (releaseAllFocus, on the
+        // thread that quits) may have cleared the channels meanwhile; focus taken after it was never given back.
+        synchronized(playbackFocusLock) {
+            val stillActive = synchronized(activeAudioChannels) { channel in activeAudioChannels }
+            if (!stillActive) {
+                AppLog.i("AapAudio: AA audio (${Channel.name(channel)}) stopped before focus was taken - leaving it alone")
+                return
+            }
+            AppLog.i("AapAudio: AA audio started (${Channel.name(channel)}) - acquiring transient system audio focus " +
+                    "(mode=$playbackFocusMode, bluetoothMedia=$btMediaLinkActive)")
+            focusAcquiredAtMs = SystemClock.elapsedRealtime()
+            holdingPlaybackFocus = true
+            requestPlaybackFocus()
+        }
     }
 
     /**
@@ -371,13 +386,15 @@ internal class AapAudio(
             activeAudioChannels.remove(channel)
             activeAudioChannels.isEmpty()
         }
-        if (!nowEmpty || !holdingPlaybackFocus) return
+        synchronized(playbackFocusLock) { // CarLink
+            if (!nowEmpty || !holdingPlaybackFocus) return
 
-        noteStopWhileHoldingFocus(channel)
+            noteStopWhileHoldingFocus(channel)
 
-        AppLog.i("AapAudio: last AA audio channel stopped - releasing transient system audio focus")
-        holdingPlaybackFocus = false
-        releasePlaybackFocus()
+            AppLog.i("AapAudio: last AA audio channel stopped - releasing transient system audio focus")
+            holdingPlaybackFocus = false
+            releasePlaybackFocus()
+        }
     }
 
     /**

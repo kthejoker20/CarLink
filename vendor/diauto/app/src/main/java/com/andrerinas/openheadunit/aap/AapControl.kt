@@ -371,9 +371,15 @@ internal class AapControlService(
         val msg = AapMessage(channel, Control.ControlMsgType.MESSAGE_BYEBYE_RESPONSE_VALUE, Control.ByeByeResponse.newBuilder().build())
         AppLog.i("Sending BYEYERESPONSE")
         aapTransport.send(msg)
-        Utils.ms_sleep(500)
-        AppLog.i("Calling aapTransport.quit(clean=true)")
-        aapTransport.quit(clean = true)
+        // CarLink: the half second that lets the send thread deliver the answer is waited on its own thread.
+        // It was slept on the poll thread, which this runs on: nothing was read meanwhile, so a phone that
+        // closed the link right after its ByeBye was only noticed when the sleep ended. The poll thread may now
+        // quit first on that close (clean either way, see notePeerClose); the second quit() is then a no-op.
+        Thread({
+            Utils.ms_sleep(500)
+            AppLog.i("Calling aapTransport.quit(clean=true)")
+            aapTransport.quit(clean = true)
+        }, "AapTransport:ByeByeQuit").apply { isDaemon = true }.start()
         return -1
     }
 

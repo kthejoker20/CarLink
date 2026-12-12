@@ -17,6 +17,9 @@ internal class AapReadSingleMessage(
     private val fragmentSizeBuffer = ByteArray(4)
 
     override fun doRead(connection: AccessoryConnection): Int {
+        // CarLink: whether this message's whole body has been taken off the link. An exception before that
+        // leaves an unknown part of the message unread; after it, the stream is still framed.
+        var bodyRead = false
         try {
             // Step 1: Read the encrypted header.
             // No timeout limit (0 = infinite) because this waits for the
@@ -122,6 +125,8 @@ internal class AapReadSingleMessage(
                 }
             }
 
+            bodyRead = true // CarLink
+
             // Reader-stage fault injection, resolved before the audit and acted on after the
             // decrypt. Both halves of that are load-bearing - see shouldDropForFaultInjection.
             val injectedDrop =
@@ -145,6 +150,8 @@ internal class AapReadSingleMessage(
                     AppLog.i("AapRead: Magic Garbage detected in decryption. Triggering clean disconnect.")
                     return -2
                 }
+                // CarLink: said in the log; a message that did not decrypt was dropped without a trace.
+                AppLog.w("AapRead: message on channel ${recvHeader.chan} (flags ${recvHeader.flags}, ${recvHeader.enc_len} bytes) did not decrypt; dropped")
                 return 0
             }
 
@@ -165,7 +172,14 @@ internal class AapReadSingleMessage(
             // IOException and SocketTimeoutException, so anything reaching here was thrown after the
             // body had been read in full - decode, decrypt or a handler - and the stream is still
             // framed. Carrying on costs one message; the read failures above cost the session.
-            AppLog.e("AapRead: Error in read loop (ignored): ${e.message}")
+            // CarLink: that holds only once the body was read. An exception before it (decoding the header, the
+            // fragment total) leaves part of the message on the link, and the next read would take it for a
+            // header: end the session to resync, as the read sites above do. The stack goes to the log either way.
+            if (!bodyRead) {
+                AppLog.e("AapRead: error before the message body was read - the stream can no longer be framed. Disconnecting to resync.", e)
+                return -1
+            }
+            AppLog.e("AapRead: Error in read loop (one message lost, stream still framed): ${e.javaClass.simpleName}: ${e.message}", e)
             return 0
         }
     }

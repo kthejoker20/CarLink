@@ -171,8 +171,12 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
      * group's credentials with a dead group's. The phone then joins a network that no longer exists
      * and sits on "Obtaining IP address" forever, having been told the truth about the wrong group.
      */
-    @Volatile
-    private var credentialsEpoch = 0
+    // CarLink: an atomic counter behind the same name. It is bumped from the main handler and from the thread
+    // that stops the session; `bumpCredentialsEpoch()` on a volatile could lose one of two bumps, and a credential
+    // delivery waiting on the old group then still saw "its" epoch and sent the phone a dead network.
+    private val credentialsEpochCounter = java.util.concurrent.atomic.AtomicInteger(0)
+    private val credentialsEpoch: Int get() = credentialsEpochCounter.get()
+    private fun bumpCredentialsEpoch() { credentialsEpochCounter.incrementAndGet() }
 
     /** The group the join watchdog is currently armed for, so repeat callbacks cannot push it out. */
     private var nativeJoinWatchdogSsid: String? = null
@@ -314,7 +318,7 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
                     } else {
                         // Hotspot mode can disable P2P while Wi-Fi itself remains enabled.
                         handler.removeCallbacksAndMessages(null)
-                        credentialsEpoch++
+                        bumpCredentialsEpoch()
                         checkGroupAndCreateInFlight = false
                         isGroupOwner = false
                         isGroupCreatingOrCreated = false
@@ -826,7 +830,7 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
                         } else if (finalIp != null && deliveryBssid != null) {
                             // Deliver on the main handler alongside P2P callbacks, checking the
                             // epoch again in case the group changed while delivery was queued.
-                            val readyBssid = deliveryBssid!!
+                            val readyBssid = deliveryBssid ?: return@Thread // CarLink: checked just above; no "!!" on a captured var
                             handler.post {
                                 if (deliveryEpoch == credentialsEpoch) {
                                     AppLog.i("WifiDirectManager: SUCCESS - Providing credentials to listener. SSID=$ssid, IP=$finalIp, BSSID=$readyBssid")
@@ -839,6 +843,10 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
                     } catch (e: Exception) {
                         AppLog.e("WifiDirectManager: Error in credential delivery thread", e)
                     }
+                }.apply {
+                    // CarLink: named, and a daemon: a wait of up to 15 s must not keep the process alive.
+                    name = "WifiDirect:Credentials"
+                    isDaemon = true
                 }.start()
             }
         } else {
@@ -1719,7 +1727,7 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
         nativeCreateRequestedAtMs = SystemClock.elapsedRealtime() // CarLink: NativeCreateWindow
         // The group this replaces is gone; any credential delivery still waiting on it describes a
         // network that will not exist by the time it lands.
-        credentialsEpoch++
+        bumpCredentialsEpoch()
         val gen = generation
         removeOwnedGroup(mgr, ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
@@ -1749,7 +1757,7 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
         forgetPerGroupKeys() // CarLink: same SSID, new group
         nativeCreateRequestedAtMs = SystemClock.elapsedRealtime() // CarLink: NativeCreateWindow
         // Let an in-progress credential wait pick up the fresh group's creds, not stale ones.
-        credentialsEpoch++
+        bumpCredentialsEpoch()
         onNativeGroupInvalidated?.invoke()
         val gen = generation
         val createFresh = { settle: Boolean ->
@@ -1944,7 +1952,7 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
     private fun foreignGroupDetected() {
         // Invalidate delayed creates and credential delivery already queued for this attempt.
         sessionOwnership.stop()
-        credentialsEpoch++
+        bumpCredentialsEpoch()
         handler.removeCallbacksAndMessages(null)
         onNativeGroupInvalidated?.invoke()
         isGroupOwner = false
@@ -2001,7 +2009,7 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
     fun stop() {
         AppLog.i("WifiDirectManager: Stopping and cleaning up...")
         sessionOwnership.stop()
-        credentialsEpoch++
+        bumpCredentialsEpoch()
         isGroupCreatingOrCreated = false
         nativeCreateRequestedAtMs = 0L // CarLink
         stuckCreateCancels = 0 // CarLink: the accepted-create stamp outlives a stop, the platform's window does too

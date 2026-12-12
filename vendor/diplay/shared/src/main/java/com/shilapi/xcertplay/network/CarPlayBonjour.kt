@@ -178,6 +178,9 @@ class CarPlayBonjour(
     private var started = false
     @Volatile
     private var closed = false
+    // CarLink: opened by close(). The worker's waits between retries end on it, so they do not depend on the
+    // thread's interrupt flag still being set (a listener or a socket call in between can consume it).
+    private val closeSignal = CountDownLatch(1)
     private var registrationRequested = false
     private var discoveryRequested = false
     @Volatile
@@ -346,6 +349,7 @@ class CarPlayBonjour(
         synchronized(lifecycleLock) {
             if (closed) return
             closed = true
+            closeSignal.countDown() // CarLink
             if (registrationRequested) {
                 registrationRequested = false
                 runCatching { nsdManager.unregisterService(registrationListener) }
@@ -510,7 +514,7 @@ class CarPlayBonjour(
                 return null
             }
             if (!closed && attempt + 1 < RESOLVE_ATTEMPTS) {
-                Thread.sleep(RESOLVE_RETRY_DELAY_MILLIS)
+                if (closeSignal.await(RESOLVE_RETRY_DELAY_MILLIS, TimeUnit.MILLISECONDS)) return null // CarLink: was Thread.sleep
             }
         }
         return null
@@ -563,7 +567,7 @@ class CarPlayBonjour(
             }
             if (closed) return null
             if (attempt + 1 < MAX_PROBE_ATTEMPTS) {
-                Thread.sleep(PROBE_RETRY_DELAY_MILLIS)
+                if (closeSignal.await(PROBE_RETRY_DELAY_MILLIS, TimeUnit.MILLISECONDS)) return null // CarLink: was Thread.sleep
             }
         }
         return CarPlayBonjourEvent.Probed(

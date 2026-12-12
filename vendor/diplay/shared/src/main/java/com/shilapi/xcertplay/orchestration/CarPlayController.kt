@@ -926,7 +926,11 @@ class CarPlayController(
         closeSetupStep("USB receivers") { closeReceivers() }
         availabilityPollGeneration.incrementAndGet()
         permissionPollGeneration += 1
-        closeSetupStep("touch executor") { touchExecutor.shutdownNow() }
+        closeSetupStep("touch executor") {
+            touchExecutor.shutdownNow()
+            // CarLink: a dashboard request still queued was dropped just now and would never be answered.
+            pendingDashboardAnswers.toList().forEach { it(false) }
+        }
         closeSetupStep("tunnel executor") { tunnelExecutor.shutdownNow() }
         val service = vpnService
         closeSetupStep("VPN binding") { unbindVpn() }
@@ -962,6 +966,8 @@ class CarPlayController(
                         Thread.currentThread().interrupt()
                         false
                     }
+                    // CarLink: closes dropped with the executor's queue (see mfiSessionsClosing).
+                    mfiSessionsClosing.toList().forEach { closeBestEffort("queued MFi close") { closeMfiSessionNow(it) } }
                     connectionDiagnostic(
                         "teardown end elapsedMs=${elapsedMillis(teardownStarted)} " +
                             "executorTerminated=$executorTerminated",
@@ -988,6 +994,10 @@ class CarPlayController(
             onComplete(false)
             return
         }
+        // CarLink: close() drops what the touch executor has not started; the caller is then answered there.
+        val answer = DashboardAnswer(onComplete)
+        @Suppress("NAME_SHADOWING") val onComplete: (Boolean) -> Unit = answer
+        pendingDashboardAnswers.add(answer)
         try {
             touchExecutor.execute {
                 val sent = synchronized(clusterUiLock) {
@@ -1012,6 +1022,18 @@ class CarPlayController(
             onComplete(false)
         }
     }
+
+    // CarLink: answers a dashboard request once, from the task that ran or from close() for one that never will.
+    private inner class DashboardAnswer(private val onComplete: (Boolean) -> Unit) : (Boolean) -> Unit {
+        private val answered = java.util.concurrent.atomic.AtomicBoolean(false)
+        override fun invoke(sent: Boolean) {
+            if (!answered.compareAndSet(false, true)) return
+            pendingDashboardAnswers.remove(this)
+            onComplete(sent)
+        }
+    }
+    private val pendingDashboardAnswers =
+        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<DashboardAnswer, Boolean>())
 
     /** A new phone inherits the last accepted selection; all command work stays off its listener. */
     private fun restoreDashboardContent(session: AirPlaySession) {
@@ -1258,7 +1280,9 @@ class CarPlayController(
 
     private fun requestCh341Permission(device: UsbDevice) {
         try {
-            when (val request = ch341Host!!.requestPermission(device)) {
+            // CarLink: no "!!"; a host that is gone (the controller was closed meanwhile) is a failure with a reason.
+            val host = ch341Host ?: throw IOException("CH341 USB host is not available")
+            when (val request = host.requestPermission(device)) {
                 is Ch341UsbHost.PermissionRequest.AlreadyGranted -> {
                     permissionGrant.set(false)
                     onCh341Permission(Ch341UsbHost.PermissionResult.Granted(request.device))
@@ -1318,7 +1342,21 @@ class CarPlayController(
     }
 
     private fun openCh341(device: UsbDevice) {
-        ch341Host!!.openAsync(device, executor) { result ->
+        // CarLink: no "!!", and a closed controller's executor refusing the task is not thrown at the caller.
+        val host = ch341Host
+        if (host == null) {
+            if (!closed) fail(IOException("CH341 USB host is not available"))
+            return
+        }
+        try {
+            openCh341(host, device)
+        } catch (error: java.util.concurrent.RejectedExecutionException) {
+            if (!closed) fail(error)
+        }
+    }
+
+    private fun openCh341(host: Ch341UsbHost, device: UsbDevice) {
+        host.openAsync(device, executor) { result ->
             when (result) {
                 is Ch341UsbHost.OpenResult.Connected -> {
                     val session: Ch341UsbSession = result.session
@@ -3835,16 +3873,29 @@ class CarPlayController(
         ch341PermissionCloseable = null
     }
 
+    // CarLink: MFi sessions handed to the executor to be closed. close() ends the executor with shutdownNow(),
+    // which drops a close still queued; the teardown closes whatever is left here, so the USB/I2C handle is freed.
+    private val mfiSessionsClosing =
+        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<MfiSession, Boolean>())
+
+    private fun closeMfiSessionNow(session: MfiSession) {
+        if (!mfiSessionsClosing.remove(session)) return
+        try {
+            session.close()
+        } catch (_: Exception) {
+            // Best effort.
+        }
+    }
+
     private fun closeMfiSession() {
         val session = mfiSession
         mfiSession = null
         if (session != null) {
-            executor.execute {
-                try {
-                    session.close()
-                } catch (_: Exception) {
-                    // Best effort.
-                }
+            mfiSessionsClosing.add(session)
+            try {
+                executor.execute { closeMfiSessionNow(session) }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                // The teardown, which has ended the executor, closes it.
             }
         }
     }

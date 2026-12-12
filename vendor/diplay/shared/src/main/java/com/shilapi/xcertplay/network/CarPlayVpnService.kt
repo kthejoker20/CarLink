@@ -282,16 +282,25 @@ class CarPlayVpnService : VpnService() {
         generation: Int,
         server: ServerSocket,
     ) {
+        // CarLink: "active" alone says an attachment is live, not that it is this loop's. After a release and a
+        // new attach, the old loop's closed socket threw here while active was true again, and the error went to
+        // the new attachment's listener (onTransportError then dropped it by generation). Both checks now ask,
+        // under the monitor releaseLocked() runs under, whether this loop's own attachment is still the live one.
         try {
-            while (active.get()) {
+            while (listenerFor(generation, server) != null) {
                 val socket: Socket = server.accept()
                 if (!handleAccepted(generation, server, socket, System.nanoTime())) return // CarLink: upstream PR #1130
             }
         } catch (error: IOException) {
-            if (active.get()) {
-                attachment?.listener?.let { onTransportError(generation, it, error) }
-            }
+            listenerFor(generation, server)?.let { onTransportError(generation, it, error) }
         }
+    }
+
+    /** CarLink: the listener of the attachment [server] serves, or null once that attachment was released or replaced. */
+    private fun listenerFor(generation: Int, server: ServerSocket): AirPlaySessionListener? = synchronized(this) {
+        if (!active.get() || generation != attachGeneration ||
+            (serverSocket !== server && additionalServers.none { it === server })) null
+        else attachment?.listener
     }
 
     /** Returns false when the listener is stale and the accept loop must stop. */
@@ -398,6 +407,9 @@ class CarPlayVpnService : VpnService() {
             )
             watchdog.set(future)
             if (ended.get()) future.cancel(false)
+            // CarLink: releaseLocked() may have closed the session between the block above and here; a closed
+            // session is not started (its control thread would only read a closed socket and end).
+            if (session.isClosed) return true
             session.start()
             return true
         } catch (error: Exception) {

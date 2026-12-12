@@ -1018,9 +1018,14 @@ class WifiP2pGroupManager(
         val latch = CountDownLatch(1)
         // CarLink: with the stable identity every session's group has the same name, so the name no
         // longer tells an older session's cleanup from the group a newer manager now owns.
-        val stable = stableSsid
-        val newest = newestStart?.get()
-        if (stable != null && expectedName == stable && newest != null && newest !== this) {
+        // CarLink: asked again in the callback below. The group query is answered later, on the main thread; a
+        // newer session that started in between had its group removed by this older one's cleanup.
+        fun newerSessionOwnsGroup(): Boolean {
+            val stable = stableSsid
+            val newest = newestStart?.get()
+            return stable != null && expectedName == stable && newest != null && newest !== this
+        }
+        if (newerSessionOwnsGroup()) {
             diagnostic("Wi-Fi P2P cleanup skipped=newer_session_owns_group")
             return
         }
@@ -1036,6 +1041,11 @@ class WifiP2pGroupManager(
                     current.networkName == expectedName
                 if (!ours) {
                     diagnostic("Wi-Fi P2P cleanup skipped=another_app_owns_group")
+                    latch.countDown()
+                    return@requestGroupInfo
+                }
+                if (newerSessionOwnsGroup()) { // CarLink
+                    diagnostic("Wi-Fi P2P cleanup skipped=newer_session_started_meanwhile")
                     latch.countDown()
                     return@requestGroupInfo
                 }
