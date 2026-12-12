@@ -64,6 +64,7 @@ import com.carlink.core.settings.ConnectionMethod
 import com.carlink.core.settings.WifiDetails
 import com.carlink.core.settings.WirelessPath
 import com.carlink.core.settings.isValid
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** The modes of Home's stage (design/RESEARCH_PREMIUM_UX.md §7.3). */
@@ -204,14 +205,20 @@ fun HomeScreen(vm: CarLinkViewModel, navigate: (Route) -> Unit,
     var reportPending by remember { mutableStateOf(false) }
     LaunchedEffect(home.link.stage, home.link.problem, home.link.detail) {
         val failed = home.link.stage == com.carlink.core.core.LinkStage.FAILED
+        // The report of an earlier failure is not shown for this one while its own is being built.
+        failureReport = null
         reportPending = failed
-        failureReport = if (!failed) null
-        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (!failed) return@LaunchedEffect
+        val built = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 com.carlink.app.diagnostics.IssueReporter.build(reportContext, com.carlink.app.diagnostics.IssueReporter.Inputs(
                     vm.lastSessions(), vm.health.value, vm.carBrandName(), vm.savedSecrets(), vm.reportSettings()))
             }.getOrNull()
         }
+        // The build cannot be interrupted. If the link moved on meanwhile this effect was cancelled and a
+        // newer one owns both values: stop here, so an old report never replaces what the newer one set.
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        failureReport = built
         reportPending = false
     }
     var choosingBluetooth by remember { mutableStateOf(false) }

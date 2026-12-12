@@ -5,6 +5,7 @@ CarLink's releases, newest first. Versions follow `major.minor.patch`; each one 
 is what the in-app update popup shows.
 
 ## [Unreleased]
+- More rare faults when a session ends or the link is lost: an Android Auto read that loses its place in the stream now reconnects instead of reading garbage, music focus is not left taken after a session ends, an older CarPlay session can no longer remove a newer one's Wi-Fi Direct group, and reading the stereo's Wi-Fi settings as root can no longer hang.
 - A stereo that reboots completely during Wi-Fi Direct (not only one whose system restarts) is now counted, and Automatic stops using Wi-Fi Direct after the first system restart instead of the second; after a single reboot it leaves Wi-Fi Direct alone for 30 minutes.
 - Fixed several rare crashes and hangs when a CarPlay or Android Auto session ends or reconnects (closing while a command, a USB write, an audio write or a video frame was still in progress), and a stalled Android Auto picture now recovers without waiting for the phone's screen to change.
 - An Advanced setting now shows its new value once it is saved, quick taps are saved in order, and a backup file that cannot be opened says so instead of doing nothing.

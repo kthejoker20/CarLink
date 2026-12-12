@@ -123,8 +123,25 @@ object SystemWifi {
         val reader = thread(isDaemon = true) { runCatching { process.inputStream.copyTo(out) } }
         reader.join(20_000) // Process.waitFor(timeout) needs API 26
         if (reader.isAlive) { process.destroy(); return null }
-        out.toByteArray().takeIf { process.waitFor() == 0 && it.isNotEmpty() }
+        // The output ending does not mean the process has: one that closed its output and stayed alive (su
+        // waiting on a prompt nobody sees) made a bare waitFor() hang for good. Two more seconds, then it is ended.
+        val exit = exitWithin(process, 2_000)
+        if (exit == null) { process.destroy(); return null }
+        out.toByteArray().takeIf { exit == 0 && it.isNotEmpty() }
     }.getOrNull()
+
+    /** The process's exit code, or null if it is still running after [millis]. */
+    private fun exitWithin(process: Process, millis: Long): Int? {
+        val deadline = android.os.SystemClock.elapsedRealtime() + millis
+        while (true) {
+            try {
+                return process.exitValue()
+            } catch (_: IllegalThreadStateException) {
+                if (android.os.SystemClock.elapsedRealtime() >= deadline) return null
+                Thread.sleep(50)
+            }
+        }
+    }
 
     private fun log(message: String) = EventLog.add(TAG, message)
 }

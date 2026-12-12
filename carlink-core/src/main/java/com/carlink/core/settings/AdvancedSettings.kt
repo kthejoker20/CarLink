@@ -90,14 +90,16 @@ private fun options(vararg pairs: Pair<Any, String>) = pairs.map { SettingOption
 private fun carPlayToggle(read: (Context) -> Boolean, write: (Context, Boolean) -> Unit) =
     Control.Toggle({ read(it.context) }, { access, value -> write(access.context, value) })
 
+// A choice's value is text: the row's own options, but also whatever a settings backup file holds. A value that
+// is not a number (or not one of an enum's names) is left unsaved instead of thrown at the caller.
 private fun carPlayIntChoice(options: List<SettingOption>, read: (Context) -> Int, write: (Context, Int) -> Unit) =
-    Control.Choice(options, { read(it.context).toString() }, { access, value -> write(access.context, value.toInt()) })
+    Control.Choice(options, { read(it.context).toString() }, { access, value -> value.toIntOrNull()?.let { write(access.context, it) } })
 
 private fun aaToggle(key: String, default: Boolean) =
     Control.Toggle({ it.aaBool(key, default) }, { access, value -> access.putAa(key, value) })
 
 private fun aaIntChoice(key: String, default: Int, options: List<SettingOption>) =
-    Control.Choice(options, { it.aaInt(key, default).toString() }, { access, value -> access.putAa(key, value.toInt()) })
+    Control.Choice(options, { it.aaInt(key, default).toString() }, { access, value -> value.toIntOrNull()?.let { access.putAa(key, it) } })
 
 /**
  * Android Auto's spoken directions (and the Assistant with them) on one stream type, through DiAuto's car
@@ -116,7 +118,7 @@ private fun directionsStreamChoice() = Control.Choice(directionsStreams,
     { if (!stereoSetsStreams(it) && it.aaBool("car-volume-groups", false)) it.aaInt("car-navi-stream", -1).toString() else "-1" },
     { access, value ->
         if (stereoSetsStreams(access)) return@Choice
-        val stream = value.toInt()
+        val stream = value.toIntOrNull() ?: return@Choice
         access.putAa("car-volume-groups", stream != -1)
         if (stream != -1) {
             access.putAa("car-navi-stream", stream)
@@ -163,13 +165,13 @@ object AdvancedSettings {
             "Screen width reported to iPhone", "A wider screen makes CarPlay's icons and text smaller.",
             Applies.NEXT_CONNECTION, Control.Choice(widthOptions,
                 { AirPlayPersistence.loadWidthPhysicalMm(it.context).toString() },
-                { access, value -> AirPlayPersistence.saveWidthPhysicalMm(access.context, value.toInt()) }, ::customWidthLabel),
+                { access, value -> value.toIntOrNull()?.let { AirPlayPersistence.saveWidthPhysicalMm(access.context, it) } }, ::customWidthLabel),
             Overrides.INTERFACE_SIZE),
         AdvancedSetting("cp_dock", Engine.CARPLAY, SettingsCategory.DISPLAY, Tier.ADVANCED,
             "Dock position", "Where CarPlay shows its row of apps.",
             Applies.NEXT_CONNECTION, Control.Choice(
                 options(CarPlayDock.AUTOMATIC.name to "Automatic", CarPlayDock.DRIVER_SIDE.name to "Driver side", CarPlayDock.BOTTOM.name to "Bottom"),
-                { CarPlayDock.load(it.context).name }, { access, value -> CarPlayDock.save(access.context, CarPlayDock.valueOf(value)) })),
+                { CarPlayDock.load(it.context).name }, { access, value -> CarPlayDock.values().firstOrNull { it.name == value }?.let { CarPlayDock.save(access.context, it) } })),
         AdvancedSetting("cp_hide_top", Engine.CARPLAY, SettingsCategory.DISPLAY, Tier.ADVANCED,
             "Hide the status bar", "Use the whole screen for CarPlay.", Applies.NOW,
             carPlayToggle(AirPlayPersistence::loadHideTopBar, AirPlayPersistence::saveHideTopBar)),

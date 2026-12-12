@@ -89,10 +89,10 @@ class UnifiedSettingsStore(context: Context) {
     // The single entry older versions kept loads as the first saved network (migration).
     fun load(): UnifiedSettings {
         val savedWifis = SameWifiNetworks.merge(SameWifiNetworks.decode(prefs.getString("home_wifis", null)),
-            WifiDetails(prefs.getString("home_wifi_ssid", "")!!, prefs.getString("home_wifi_password", "")!!))
+            WifiDetails(prefs.getString("home_wifi_ssid", "").orEmpty(), prefs.getString("home_wifi_password", "").orEmpty()))
         return UnifiedSettings(
         connectionMethod = enumOr(prefs.getString("connection_method", null), ConnectionMethod.AUTOMATIC),
-        carHotspot = WifiDetails(prefs.getString("car_hotspot_ssid", "")!!, prefs.getString("car_hotspot_password", "")!!),
+        carHotspot = WifiDetails(prefs.getString("car_hotspot_ssid", "").orEmpty(), prefs.getString("car_hotspot_password", "").orEmpty()),
         homeWifi = savedWifis.firstOrNull() ?: WifiDetails(),
         moreWifis = savedWifis.drop(1),
         picture = enumOr(prefs.getString("picture", null), Picture.AUTOMATIC),
