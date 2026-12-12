@@ -7,7 +7,7 @@ import android.content.pm.PackageManager
  * Whether this screen can run Wi-Fi Direct. Some stereos (Allwinner A133, #11) list Wi-Fi but
  * answer every `createGroup` with P2P_UNSUPPORTED; Automatic then skips Wi-Fi Direct
  * (WirelessPolicy) instead of retrying it forever. Cleared when Wi-Fi Direct connects. Also false
- * on a firmware whose system dies of Wi-Fi Direct (WifiDirectCrashGuard).
+ * on a firmware whose system dies of Wi-Fi Direct, and for a while after a reboot under it (WifiDirectCrashGuard).
  */
 object WifiDirectSupport {
     /** The text DiPlay's failure carries for WifiP2pManager.P2P_UNSUPPORTED. */
@@ -18,7 +18,7 @@ object WifiDirectSupport {
 
     fun supported(context: Context): Boolean =
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT) && !prefs(context).getBoolean(KEY, false) &&
-            !WifiDirectCrashGuard.blocks(context)
+            !WifiDirectCrashGuard.skips(context)
 
     /** Records an engine failure that says this screen has no Wi-Fi Direct; true when it did. */
     fun noteFailure(context: Context, detail: String?): Boolean {

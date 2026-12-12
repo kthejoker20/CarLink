@@ -87,6 +87,7 @@ import com.carlink.core.settings.SettingsCategory
 import com.carlink.core.settings.UnifiedSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -107,6 +108,9 @@ fun SettingsScreen(vm: CarLinkViewModel, onBack: () -> Unit, navigate: (Route) -
     val context = LocalContext.current
     val access = remember { EngineAccess(context.applicationContext) }
     val engineValues = remember { mutableStateOf<Map<String, String>?>(null) }
+    // One Advanced write at a time, in the order of the taps: each used to start on its own background thread,
+    // so two quick taps on one row could be stored in either order.
+    val engineWrites = remember { kotlinx.coroutines.sync.Mutex() }
 
     // Engine values are only needed while an Advanced view is open. Android Auto's come over IPC
     // from ":aa", so read everything on a background dispatcher. A Picture or Interface size
@@ -151,7 +155,9 @@ fun SettingsScreen(vm: CarLinkViewModel, onBack: () -> Unit, navigate: (Route) -
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
                     val text = SettingsBackup.export(context, brand, readEngineValues(access), withPasswords)
-                    context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+                    // A provider may answer null (the file was removed, the provider crashed): a failed save, with its reason.
+                    (context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("the file could not be opened for writing"))
+                        .use { it.write(text.toByteArray()) }
                 }.isSuccess
             }
             toast(if (saved) R.string.carlink_backup_done else R.string.carlink_backup_failed)
@@ -162,7 +168,7 @@ fun SettingsScreen(vm: CarLinkViewModel, onBack: () -> Unit, navigate: (Route) -
         vm.viewModelScope.launch {
             withContext(Dispatchers.IO) { runCatching { SettingsBackup.parse(readSmallText(context, uri)) } }
                 .onSuccess { pendingRestore = it }
-                .onFailure { restoreError = it.message }
+                .onFailure { restoreError = it.message ?: it.javaClass.simpleName } // never null: null shows no dialog at all
         }
     }
 
@@ -211,9 +217,16 @@ fun SettingsScreen(vm: CarLinkViewModel, onBack: () -> Unit, navigate: (Route) -
                     Overrides.INTERFACE_SIZE -> vm.updateSettings { it.copy(interfaceSize = InterfaceSize.CUSTOM) }
                     null -> Unit
                 }
-                engineValues.value = engineValues.value.orEmpty() + (setting.id to value)
-                // The ViewModel's scope, so leaving Settings never cancels a pending write.
-                vm.viewModelScope.launch(Dispatchers.IO) { runCatching { writeEngineValue(access, setting, value) } }
+                // The ViewModel's scope, so leaving Settings never cancels a pending write. The row shows the new value
+                // once it is written: shown first, a write that failed (":aa" not answering) left the row on a value
+                // the engine never got, until Settings was opened again.
+                vm.viewModelScope.launch {
+                    val written = engineWrites.withLock {
+                        withContext(Dispatchers.IO) { runCatching { writeEngineValue(access, setting, value) }.isSuccess }
+                    }
+                    if (written) engineValues.value = engineValues.value.orEmpty() + (setting.id to value)
+                    else toast(R.string.carlink_settings_advanced_not_saved)
+                }
             }
         }
     }
@@ -268,7 +281,8 @@ private fun suBinaryPresent(): Boolean =
 /** A backup file's text, refusing anything larger than a backup can be. Blocking. */
 private fun readSmallText(context: android.content.Context, uri: android.net.Uri): String {
     val limit = 256 * 1024
-    val bytes = context.contentResolver.openInputStream(uri)!!.use { input ->
+    // A null stream (the file is gone, its provider crashed) is a reason the restore dialog can show; "!!" gave it none.
+    val bytes = (context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("the file could not be opened")).use { input ->
         val buffer = ByteArray(limit + 1)
         var n = 0
         while (n < buffer.size) { val read = input.read(buffer, n, buffer.size - n); if (read < 0) break; n += read }

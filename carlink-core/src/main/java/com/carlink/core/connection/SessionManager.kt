@@ -1380,6 +1380,10 @@ class SessionManager(
         // group (open-headunit NativeGroupKeepPolicy), so the phone rejoins the network it just used.
         stopEngine(a.plan.engine, keepWirelessNetwork = index == a.index && !networkSuspect &&
             a.plan.path == WirelessPath.WIFI_DIRECT, groupUp = a.plan.path == WirelessPath.WIFI_DIRECT)
+        // A new token for the new attempt: whatever the replaced one still has queued under the old token
+        // (a recheck, a hotspot switch, a start waiting for the engines to stop) finds it changed and does
+        // nothing, instead of starting a second attempt beside this one.
+        token++
         begin(a.request, a.paths, index, token, phase, notice)
     }
 

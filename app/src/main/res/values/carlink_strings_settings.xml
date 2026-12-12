@@ -353,6 +353,7 @@
     <string name="carlink_backup_with_passwords">Include passwords</string>
     <string name="carlink_backup_done">Settings backed up</string>
     <string name="carlink_backup_failed">Could not save the backup</string>
+    <string name="carlink_settings_advanced_not_saved">Could not save that setting. Try again.</string>
     <string name="carlink_restore_title">Restore settings?</string>
     <string name="carlink_restore_body">CarLink\'s settings are replaced by the %1$s in this backup. Your phones and their pairing stay as they are.</string>
     <string name="carlink_restore_body_dated">CarLink\'s settings are replaced by the %1$s in the backup from %2$s. Your phones and their pairing stay as they are.</string>

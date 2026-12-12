@@ -604,11 +604,11 @@ internal fun wifiDirectHere(): Boolean {
     return androidx.compose.runtime.remember { com.carlink.core.connection.WifiDirectSupport.supported(context) }
 }
 
-/** True when this stereo's system died during Wi-Fi Direct sessions, so Automatic skips it (WifiDirectCrashGuard). */
+/** True when this stereo's system died during a Wi-Fi Direct session, so Automatic skips it or holds off it (WifiDirectCrashGuard). */
 @Composable
 internal fun wifiDirectCrashesStereo(): Boolean {
     val context = androidx.compose.ui.platform.LocalContext.current
-    return androidx.compose.runtime.remember { com.carlink.core.connection.WifiDirectCrashGuard.blocks(context) }
+    return androidx.compose.runtime.remember { com.carlink.core.connection.WifiDirectCrashGuard.skips(context) }
 }
 
 /** A failure's buttons. */

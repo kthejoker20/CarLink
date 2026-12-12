@@ -5,6 +5,9 @@ CarLink's releases, newest first. Versions follow `major.minor.patch`; each one 
 is what the in-app update popup shows.
 
 ## [Unreleased]
+- A stereo that reboots completely during Wi-Fi Direct (not only one whose system restarts) is now counted, and Automatic stops using Wi-Fi Direct after the first system restart instead of the second; after a single reboot it leaves Wi-Fi Direct alone for 30 minutes.
+- Fixed several rare crashes and hangs when a CarPlay or Android Auto session ends or reconnects (closing while a command, a USB write, an audio write or a video frame was still in progress), and a stalled Android Auto picture now recovers without waiting for the phone's screen to change.
+- An Advanced setting now shows its new value once it is saved, quick taps are saved in order, and a backup file that cannot be opened says so instead of doing nothing.
 - The radio panel's recently played list fits beside the song instead of making the panel taller than the screen, so the panel no longer scrolls.
 - A phone whose Bluetooth name reaches the stereo as one long code (binary data then the name, seen with a Pixel) now shows its real name.
 - While CarPlay or Android Auto is projecting and OpenRadioFM is playing, the floating button becomes a bar (it can sit flush at the top, and comes back with the last station at start) with the station art, scrolling song, station with small green signal bars, outside temperature and a big clock; the art opens the radio, the song opens the radio panel (cover, seek, play/pause, saved stations), and the temperature and clock open a nearly full-screen weather view (a radar loop of the last hour centred on the car, next 24 hours, 5 days) from the National Weather Service for where the car is, refreshed every 30 minutes and when opened after the car moved.

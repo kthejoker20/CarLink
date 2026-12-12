@@ -34,23 +34,56 @@ class WifiDirectRestartNoticeTest {
         assertFalse(WifiDirectCrashGuard.noticePending(app))
     }
 
-    @Test fun oneRestartOnAutomaticDoesNotRaiseIt() {
+    /** A marker with the wall-clock time of its start, and CarLink back in a new boot that began [bootAfterMillis] after it. */
+    private fun startAfterReboot(bootAfterMillis: Long = 40_000L, pause: () -> Unit = {}) {
         markerUnderOldZygote()
-        startAfterSystemRestart()
-        assertFalse("one restart may be unrelated: no dialog until Wi-Fi Direct is blocked", WifiDirectCrashGuard.noticePending(app))
-        assertFalse(WifiDirectCrashGuard.blocks(app))
+        prefs.edit().putLong("marker_wall", 1_060_000L).commit()
+        WifiDirectCrashGuard.checkAfterStart(app, WifiDirectCrashGuard.Marker(400, 25_000L, "b", 1_060_000L + bootAfterMillis), pauseAutomaticStarts = pause)
     }
 
-    @Test fun theSecondRestartBlocksWifiDirectAndRaisesItUntilAnswered() {
+    @Test fun theFirstSystemRestartBlocksWifiDirectAndRaisesItUntilAnswered() {
         markerUnderOldZygote()
         startAfterSystemRestart()
-        markerUnderOldZygote()
-        startAfterSystemRestart()
-        assertTrue("two restarts in a day block it for Automatic", WifiDirectCrashGuard.blocks(app))
+        assertTrue("the system restarting under the attempt is this failure's own mark: no second restart", WifiDirectCrashGuard.blocks(app))
+        assertTrue(WifiDirectCrashGuard.skips(app))
         assertTrue(WifiDirectCrashGuard.noticePending(app))
         assertTrue("Diagnostics says since when", WifiDirectCrashGuard.blockedSince(app)!! > 0L)
         WifiDirectCrashGuard.dismissNotice(app)
         assertFalse(WifiDirectCrashGuard.noticePending(app))
+    }
+
+    @Test fun oneRebootHoldsAutomaticOffWithoutBlockingOrADialog() {
+        startAfterReboot()
+        assertFalse("a reboot can be the engine being cranked: one does not block", WifiDirectCrashGuard.blocks(app))
+        assertTrue("but Automatic does not walk into the same reboot at once", WifiDirectCrashGuard.holdsOff(app))
+        assertTrue(WifiDirectCrashGuard.skips(app))
+        assertFalse(WifiDirectCrashGuard.noticePending(app))
+        assertEquals(null, WifiDirectCrashGuard.blockedSince(app))
+    }
+
+    @Test fun theSecondRebootInADayBlocks() {
+        startAfterReboot()
+        var paused = 0
+        startAfterReboot { paused++ }
+        assertTrue(WifiDirectCrashGuard.blocks(app))
+        assertTrue(WifiDirectCrashGuard.noticePending(app))
+        assertEquals(1, paused)
+    }
+
+    @Test fun aCarSwitchedOffAndOnLaterIsNotCounted() {
+        startAfterReboot(bootAfterMillis = 3_600_000L)
+        assertFalse(WifiDirectCrashGuard.skips(app))
+        assertFalse(prefs.contains("strikes"))
+        assertFalse("the marker is used up", prefs.contains("marker_elapsed"))
+    }
+
+    @Test fun aLongSessionLiftsTheHold() {
+        startAfterReboot()
+        // The driver's own Wi-Fi Direct session stays up past PROVEN_MILLIS.
+        prefs.edit().putLong("marker_elapsed", 1L)
+            .putLong("marker_connected_elapsed", android.os.SystemClock.elapsedRealtime() - WifiDirectCrashGuard.PROVEN_MILLIS).commit()
+        WifiDirectCrashGuard.ended(app)
+        assertFalse(WifiDirectCrashGuard.skips(app))
     }
 
     @Test fun aDriverWhoChoseWifiDirectIsToldAtTheFirstRestartAndAtEachNewOne() {
@@ -59,7 +92,7 @@ class WifiDirectRestartNoticeTest {
         WifiDirectCrashGuard.checkAfterStart(app, now(2157), chosenByHand = true) { paused++ }
         assertTrue("nothing else stops the loop for a manual choice", WifiDirectCrashGuard.noticePending(app))
         assertEquals("automatic starts wait, or the next attempt restarts the stereo before the dialog is read", 1, paused)
-        assertFalse(WifiDirectCrashGuard.blocks(app))
+        assertTrue("a system restart also blocks it for Automatic, whatever the driver chose", WifiDirectCrashGuard.blocks(app))
         WifiDirectCrashGuard.dismissNotice(app)
         markerUnderOldZygote()
         WifiDirectCrashGuard.checkAfterStart(app, now(2157), chosenByHand = true)
@@ -67,14 +100,15 @@ class WifiDirectRestartNoticeTest {
     }
 
     @Test fun tryAgainLiftsTheBlockAndStartsTheCountAfresh() {
-        markerUnderOldZygote(); startAfterSystemRestart()
-        markerUnderOldZygote(); startAfterSystemRestart()
+        startAfterReboot()
+        startAfterReboot()
         WifiDirectCrashGuard.tryAgain(app)
         assertFalse(WifiDirectCrashGuard.blocks(app))
+        assertFalse("the hold goes with the count", WifiDirectCrashGuard.skips(app))
         assertFalse(WifiDirectCrashGuard.noticePending(app))
         assertEquals(null, WifiDirectCrashGuard.blockedSince(app))
-        markerUnderOldZygote(); startAfterSystemRestart()
-        assertFalse("one new restart is one strike again", WifiDirectCrashGuard.blocks(app))
+        startAfterReboot()
+        assertFalse("one new reboot is one strike again", WifiDirectCrashGuard.blocks(app))
     }
 
     @Test fun aMarkerThatDoesNotCountIsLoggedWithTheReason() {
@@ -120,11 +154,10 @@ class WifiDirectRestartNoticeTest {
 
     @Test fun automaticStartsArePausedOnlyWhenTheDialogIsRaised() {
         var paused = 0
-        markerUnderOldZygote()
-        WifiDirectCrashGuard.checkAfterStart(app, now(2157)) { paused++ } // Automatic, first restart: toast only
+        startAfterReboot { paused++ } // Automatic, one reboot: held, toast only
         assertEquals(0, paused)
         markerUnderOldZygote()
-        WifiDirectCrashGuard.checkAfterStart(app, now(2157)) { paused++ } // second: blocked, dialog
+        WifiDirectCrashGuard.checkAfterStart(app, now(2157)) { paused++ } // the system restarted: blocked, dialog
         assertEquals(1, paused)
     }
 }
