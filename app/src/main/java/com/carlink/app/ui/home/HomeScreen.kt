@@ -204,7 +204,8 @@ fun HomeScreen(vm: CarLinkViewModel, navigate: (Route) -> Unit,
     var failureReport by remember { mutableStateOf<com.carlink.app.diagnostics.GitHubIssueReport.Report?>(null) }
     var reportPending by remember { mutableStateOf(false) }
     LaunchedEffect(home.link.stage, home.link.problem, home.link.detail) {
-        val failed = home.link.stage == com.carlink.core.core.LinkStage.FAILED
+        // Personal build: no report for the public issue page is built or shown (LogUpload.ready).
+        val failed = home.link.stage == com.carlink.core.core.LinkStage.FAILED && !com.carlink.app.diagnostics.LogUpload.ready
         // The report of an earlier failure is not shown for this one while its own is being built.
         failureReport = null
         reportPending = failed

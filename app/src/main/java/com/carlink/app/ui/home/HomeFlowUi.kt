@@ -759,7 +759,9 @@ internal fun sessionPathLabel(ui: HomeUi): String? {
 private fun ColumnScope.ReportPanel(ui: HomeUi, actions: HomeActions, local: HomeLocal) {
     val c = flowColors
     val s = flowSizes
-    PanelHeader(stringResource(R.string.carlink_home_report_title))
+    // Personal build: no public report from here, so the panel only lists the ways out.
+    val privateOnly = com.carlink.app.diagnostics.LogUpload.ready
+    PanelHeader(stringResource(if (privateOnly) R.string.carlink_home_failure_options_title else R.string.carlink_home_report_title))
     // The code once the report is built; a placeholder only while it is being built (none where it cannot be).
     val report = ui.report
     if (report != null || ui.reportPending) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = s.gap * 0.7f),
@@ -784,7 +786,7 @@ private fun ColumnScope.ReportPanel(ui: HomeUi, actions: HomeActions, local: Hom
             if (action == FailureAction.DIAGNOSTICS) stringResource(R.string.carlink_home_diagnostics_sub) else null, shown.onClick)
     }
     // On the screen itself (a phone or tablet has a browser): the same report on GitHub.
-    PanelRow(R.drawable.carlink_ic_bug_report, stringResource(R.string.carlink_report_action), null, actions::reportProblem)
+    if (!privateOnly) PanelRow(R.drawable.carlink_ic_bug_report, stringResource(R.string.carlink_report_action), null, actions::reportProblem)
 }
 
 /** Connected: what runs, how, for how long, and a switch to another phone. */

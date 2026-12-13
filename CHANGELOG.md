@@ -5,6 +5,7 @@ CarLink's releases, newest first. Versions follow `major.minor.patch`; each one 
 is what the in-app update popup shows.
 
 ## [Unreleased]
+- Personal builds no longer show Share log, Copy full log or Report on GitHub in Diagnostics or on Home's failure panel: the log leaves the stereo only through Send log.
 - Diagnostics has a Send log button that puts the full connection log in a private GitHub repository and says when it has arrived (personal builds only).
 - More rare faults when a session ends or the link is lost: an Android Auto read that loses its place in the stream now reconnects instead of reading garbage, music focus is not left taken after a session ends, an older CarPlay session can no longer remove a newer one's Wi-Fi Direct group, and reading the stereo's Wi-Fi settings as root can no longer hang.
 - A stereo that reboots completely during Wi-Fi Direct (not only one whose system restarts) is now counted, and Automatic stops using Wi-Fi Direct after the first system restart instead of the second; after a single reboot it leaves Wi-Fi Direct alone for 30 minutes.

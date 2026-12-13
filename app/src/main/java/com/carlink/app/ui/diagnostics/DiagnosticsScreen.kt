@@ -346,7 +346,8 @@ internal fun DiagnosticsContent(ui: DiagnosticsUi, actions: DiagnosticsActions, 
                         .padding(horizontal = margin).padding(top = 8.dp, bottom = dimens.gutter * 2),
                     verticalArrangement = Arrangement.spacedBy(gap),
                 ) {
-                    Summary(ui.checks, actions::reportProblem)
+                    // Personal build: the log leaves this stereo only through Send log (LogUpload.ready).
+                    Summary(ui.checks, if (com.carlink.app.diagnostics.LogUpload.ready) null else actions::reportProblem)
                     if (compact || checksFirst) {
                         ChecksCard(ui.checks, actions, initialPassedOpen); SessionCard(ui); PhonesHealthCard(ui.health); DetectionCard(ui.detected)
                     } else {
@@ -662,15 +663,18 @@ private fun LogPanel(log: List<LogLine>?, filter: LogFilter, onFilter: (LogFilte
                 androidx.compose.foundation.layout.FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(CarLinkTokens.dimens.targetGap),
                     verticalArrangement = Arrangement.spacedBy(CarLinkTokens.dimens.targetGap)) {
-                    GlassButton(stringResource(R.string.carlink_diag_log_share), onShare, icon = R.drawable.carlink_ic_ios_share)
-                    GlassButton(stringResource(R.string.carlink_diag_log_copy), onCopy, icon = R.drawable.carlink_ic_content_copy)
-                    // Personal build: only in a build that carries the upload token.
-                    if (com.carlink.app.diagnostics.LogUpload.ready) {
+                    // Personal build (a build that carries the upload token): Send log to the owner's private
+                    // repository is the only way the log leaves this screen; no share sheet, clipboard or public issue.
+                    val privateOnly = com.carlink.app.diagnostics.LogUpload.ready
+                    if (privateOnly) {
                         GlassButton(stringResource(R.string.carlink_diag_log_send), onSend, icon = R.drawable.carlink_ic_open_in_new)
+                    } else {
+                        GlassButton(stringResource(R.string.carlink_diag_log_share), onShare, icon = R.drawable.carlink_ic_ios_share)
+                        GlassButton(stringResource(R.string.carlink_diag_log_copy), onCopy, icon = R.drawable.carlink_ic_content_copy)
                     }
                     // An hour of Android Auto connections with the stereo's sound state in the log; the label says when it is on.
                     GlassButton(stringResource(if (recordSound) R.string.carlink_diag_log_sound_on else R.string.carlink_diag_log_sound_off), onRecordSound)
-                    ReportButton(onReport, takeFocus)
+                    if (!privateOnly) ReportButton(onReport, takeFocus)
                 }
                 Spacer(Modifier.height(if (isCar) 18.dp else 12.dp))
             }
