@@ -353,6 +353,8 @@ class SessionManager(
         var totalFired = false
         var phoneSilent = false
         var connectedOnce = false
+        /** Times the car hotspot was switched back on under this attempt ([onHotspotGuard]). */
+        var hotspotRestores = 0
         /** The engine's screen waits for CarLink to come to front ([AdapterEvent.HostDeferred]): the phone was not asked yet. */
         var hostDeferred = false
         /** The engine's last progress or retry report: its dial may have just started. */
@@ -576,6 +578,9 @@ class SessionManager(
             environment.wirelessUnavailable(engine) -> note("Bluetooth $engine phone: wireless is not available on this stereo")
             environment.autoConnectPaused -> note("Bluetooth $engine phone: paused by the driver")
             usbHolds(engine) -> note("Bluetooth $engine phone: a $engine phone is on USB; not starting wireless")
+            // The stereo woke: "Bluetooth is back" started this phone and its link came up a moment later.
+            // A second start threw the first away while the hotspot was still coming on (MT8163, 2026-12-13).
+            switchingHotspotFor(engine, address) -> note("Bluetooth $engine phone: already starting for this phone (switching the car hotspot on)")
             _state.value.isActive -> {
                 // Another phone reached the car while one is projecting: offer it, never take over
                 // (user request, 2026-10-09: "show that a device is available to switch").
@@ -598,6 +603,14 @@ class SessionManager(
                 } else start(SessionRequest(engine, Transport.WIRELESS, address, labelled(address, phoneName)))
             }
         }
+    }
+
+    /** A wireless start of this phone is waiting for the car hotspot it is switching on. */
+    private fun switchingHotspotFor(engine: Engine, address: String): Boolean {
+        val blocked = _state.value as? SessionState.Blocked ?: return false
+        val r = blocked.request
+        return blocked.turningOnHotspot && r.engine == engine && r.transport == Transport.WIRELESS && !r.selfMode &&
+            r.phoneAddress.equals(address, ignoreCase = true)
     }
 
     /**
@@ -734,6 +747,9 @@ class SessionManager(
         if (current != null && !current.selfMode && current.engine == engine && current.transport == transport &&
             current.phoneAddress.equals(address, ignoreCase = true)) {
             return note("$engine already running for this phone; not restarting")
+        }
+        if (transport == Transport.WIRELESS && address != null && switchingHotspotFor(engine, address)) {
+            return note("$engine already starting for this phone (switching the car hotspot on); not restarting")
         }
         start(SessionRequest(engine, transport, address, labelled(address, phoneName)))
     }
@@ -1049,6 +1065,7 @@ class SessionManager(
                     environment.onStarting(plan.path)
                     adapters.getValue(plan.engine).start(if (switch.switchedFrom != null) plan.copy(joinGraceMillis = switch.deadlineMillis) else plan) { event -> main.post { onEvent(a, event) } }
                     armWatchdog()
+                    armHotspotGuard(a)
                 }
             }
         }
@@ -1211,6 +1228,42 @@ class SessionManager(
         a.stageSince = now
         a.expiries = 0
         a.hinted = false
+    }
+
+    // --- Car hotspot guard ---------------------------------------------------------------------
+
+    private val hotspotGuard = Runnable { onHotspotGuard() }
+    private var hotspotGuardBusy = false
+
+    /**
+     * While an attempt on the car hotspot has no picture yet, the hotspot is looked at twice a second and
+     * switched back on when it dropped. MT8163 stereo 2026-12-13: at every wake it came on and fell within a
+     * second; Android Auto then waited for a network nobody brought back until the 6 s handshake deadline
+     * restarted it (10 to 75 s lost per connect). The engine picks the hotspot up again by itself.
+     */
+    private fun armHotspotGuard(a: Attempt) {
+        main.removeCallbacks(hotspotGuard)
+        if (a.plan.path == WirelessPath.CAR_HOTSPOT && !a.request.selfMode) main.postDelayed(hotspotGuard, HOTSPOT_GUARD_MILLIS)
+    }
+
+    private fun onHotspotGuard() {
+        val a = attempt ?: return
+        val current = _state.value as? SessionState.Active ?: return
+        if (current.phase == SessionState.Phase.Connected || a.connectedOnce) return
+        if (a.hotspotRestores >= MAX_HOTSPOT_RESTORES || clock() - a.startedAt > HOTSPOT_GUARD_WINDOW_MILLIS) return
+        if (!hotspotGuardBusy && Problem.CAR_HOTSPOT_OFF in environment.preflight(a.request, a.plan.path)) {
+            val trying = environment.turnOnCarHotspot { on ->
+                main.post {
+                    hotspotGuardBusy = false
+                    if (attempt === a) note(if (on) "the car hotspot is back on" else "could not switch the car hotspot back on")
+                }
+            }
+            if (!trying) return
+            hotspotGuardBusy = true
+            a.hotspotRestores++
+            note("the car hotspot dropped while ${a.plan.engine} was starting; switching it on again")
+        }
+        main.postDelayed(hotspotGuard, HOTSPOT_GUARD_MILLIS)
     }
 
     // --- Stall watchdog ------------------------------------------------------------------------
@@ -1384,6 +1437,10 @@ class SessionManager(
         // (a recheck, a hotspot switch, a start waiting for the engines to stop) finds it changed and does
         // nothing, instead of starting a second attempt beside this one.
         token++
+        // The hotspot can drop under an attempt (MT8163 2026-12-13: it fell under a second after coming on at every
+        // wake, and the retry parked on "the car hotspot is off" for up to 76 s). A retry is bounded by the
+        // playbook, so each one may switch it on again.
+        if (hotspotTriedFor === a.request) hotspotTriedFor = null
         begin(a.request, a.paths, index, token, phase, notice)
     }
 
@@ -1495,6 +1552,7 @@ class SessionManager(
     private fun endAttempt() {
         attempt = null
         main.removeCallbacks(watchdog)
+        main.removeCallbacks(hotspotGuard)
     }
 
     // --- Engine stops --------------------------------------------------------------------------
@@ -1548,6 +1606,11 @@ class SessionManager(
 
         /** The handshake's least deadline over a stereo's Bluetooth module: DiAuto's 15 s wait for the phone's request, plus a margin. */
         const val MODULE_HANDSHAKE_MILLIS = 16_000L
+
+        /** [onHotspotGuard]: how often the car hotspot is looked at, for how long into an attempt, and how often it is switched back on. */
+        const val HOTSPOT_GUARD_MILLIS = 500L
+        const val HOTSPOT_GUARD_WINDOW_MILLIS = 30_000L
+        const val MAX_HOTSPOT_RESTORES = 3
 
         /** A failed or cancelled automatic start is not retried every time Home reappears. */
         const val HOME_AUTO_START_COOLDOWN_MILLIS = 60_000L

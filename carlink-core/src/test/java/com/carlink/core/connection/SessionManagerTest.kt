@@ -362,6 +362,83 @@ class SessionManagerTest {
         assertEquals(2, env.hotspotTries)
     }
 
+    @Test fun aCarHotspotThatDropsUnderAStartIsSwitchedBackOnWithoutARestart() {
+        // MT8163 2026-12-13: at every wake the hotspot came on and fell within a second.
+        paths = listOf(WirelessPath.CAR_HOTSPOT)
+        env.hotspotAvailable = true
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        assertEquals(1, starts.size)
+        problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
+        advance(600)
+        assertEquals(1, env.hotspotTries)
+        advance(2_000)
+        assertEquals("one switch at a time", 1, env.hotspotTries)
+        problems = { _, _ -> emptyList() }
+        env.hotspotDone!!(true); idle()
+        assertEquals("the engine was not restarted", 1, starts.size)
+        assertTrue(m.state.value is SessionState.Active)
+        assertTrue(notes.any { "the car hotspot is back on" in it })
+    }
+
+    @Test fun theCarHotspotIsNotWatchedOnceThePictureIsUp() {
+        paths = listOf(WirelessPath.CAR_HOTSPOT)
+        env.hotspotAvailable = true
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        androidAuto.emit(AdapterEvent.Connected); idle()
+        problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
+        advance(5_000)
+        assertEquals(0, env.hotspotTries)
+    }
+
+    @Test fun aDroppingCarHotspotIsSwitchedBackOnAFewTimesOnly() {
+        paths = listOf(WirelessPath.CAR_HOTSPOT)
+        env.hotspotAvailable = true
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
+        repeat(6) { advance(600); env.hotspotDone?.invoke(true); idle() }
+        assertEquals(SessionManager.MAX_HOTSPOT_RESTORES, env.hotspotTries)
+    }
+
+    @Test fun theRetryAfterAStallSwitchesADroppedCarHotspotOnAgain() {
+        // The hotspot was switched on for the start, fell under the attempt, and the retry found it off.
+        paths = listOf(WirelessPath.CAR_HOTSPOT)
+        problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
+        env.hotspotAvailable = true
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        problems = { _, _ -> emptyList() }
+        env.hotspotDone!!(true); idle()
+        assertEquals(1, starts.size)
+        androidAuto.emit(AdapterEvent.Progress(2, 4, ProgressStage.HANDSHAKE)); idle()
+        // The guard finds it cannot switch the hotspot on and stops looking: only the retry is under test.
+        env.hotspotAvailable = false
+        problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
+        advance(600)
+        env.hotspotAvailable = true
+        val before = env.hotspotTries
+        // Past the handshake deadline: the playbook retries the step and finds the hotspot off.
+        var waited = 0
+        while (m.state.value is SessionState.Active && waited < 60) { advance(1_000); waited++ }
+        assertTrue("switched on again instead of parking on 'the car hotspot is off'", env.hotspotTries > before)
+    }
+
+    @Test fun aPhonesBluetoothLinkDoesNotRestartAStartThatIsSwitchingTheHotspotOn() {
+        problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
+        env.hotspotAvailable = true
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        val blocked = m.state.value
+        m.onBluetoothPhone("aa:bb", PhoneKind.ANDROID, "Pixel"); idle()
+        assertTrue("the same start keeps waiting", m.state.value === blocked)
+        assertEquals(1, env.hotspotTries)
+        problems = { _, _ -> emptyList() }
+        env.hotspotDone!!(true); idle()
+        assertEquals(1, starts.size)
+    }
+
     @Test fun theRestartAfterBluetoothOffSwitchesTheCarHotspotOnAgain() {
         // Ignition off ended the session; the hotspot CarLink switched on at boot is off after the stereo slept.
         problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }

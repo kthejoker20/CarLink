@@ -5,6 +5,7 @@ CarLink's releases, newest first. Versions follow `major.minor.patch`; each one 
 is what the in-app update popup shows.
 
 ## [Unreleased]
+- When the car hotspot drops right after CarLink switches it on (seen on an MT8163 stereo at every wake), CarLink now switches it back on within a second instead of waiting out a stalled start, a retry no longer stops on "the car hotspot is off", and the phone's Bluetooth link no longer restarts a start that is already switching the hotspot on.
 - Personal builds no longer show Share log, Copy full log or Report on GitHub in Diagnostics or on Home's failure panel: the log leaves the stereo only through Send log.
 - Diagnostics has a Send log button that puts the full connection log in a private GitHub repository and says when it has arrived (personal builds only).
 - More rare faults when a session ends or the link is lost: an Android Auto read that loses its place in the stream now reconnects instead of reading garbage, music focus is not left taken after a session ends, an older CarPlay session can no longer remove a newer one's Wi-Fi Direct group, and reading the stereo's Wi-Fi settings as root can no longer hang.
