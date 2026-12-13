@@ -23,6 +23,43 @@
 
 </div>
 
+> ## This is a personal fork
+>
+> This repository is a fork of [F-e-n-y-x/CarLink](https://github.com/F-e-n-y-x/CarLink). **For the
+> app itself, releases, updates and support, use the original project.** The download and release
+> links on this page point there.
+>
+> **What this fork is for.** It tailors CarLink to one car stereo and carries fixes found on it
+> before they are offered upstream.
+>
+> **The stereo it is tailored to.** An Alps **MediaTek MT8163** head unit (board `tb8163p3_bsp`)
+> with **HCN ("hengchen") firmware**: Android 9, a 1024×600 screen, the HCN radio service and the
+> HCN CAN box (`CarInfo`), used with an Android phone over Android Auto. The CarPlay side is
+> unchanged from upstream and is not tested on this stereo.
+>
+> **What the fork adds for that stereo** (not meant for upstream):
+>
+> - **A radio bar over Android Auto.** While the stereo's FM radio plays in the companion
+>   [OpenRadioFM fork](https://github.com/kthejoker20/OpenRadioFM), the floating button becomes a
+>   bar with the station, song, signal, presets, the outside temperature and a clock. It opens a
+>   panel that controls the radio (seek, presets, recently played) and also follows music apps
+>   playing on the phone.
+> - **Weather from the bar.** The temperature and clock open a US National Weather Service radar
+>   loop and forecast for the car's position.
+> - **Headlights and car data on HCN stereos.** Day and night follow the headlights, the car's
+>   outside temperature is read from the CAN box, and Android Auto's directions volume is set at
+>   each start.
+> - **Send log.** A button in Diagnostics that uploads the full connection log to a private
+>   GitHub repository named at build time (personal builds only; without the build-time file the
+>   button is not shown).
+>
+> **What it shares with upstream.** Fixes that help every stereo (session and teardown races, the
+> Wi-Fi Direct crash guard for stereos whose system restarts, Android Auto directions after a
+> hands-free call, CarLink's own system log in the shared log, settings backups) are sent to the
+> original project as pull requests, one per fix.
+>
+> Everything below is the original project's README.
+
 Install CarLink on an Android car stereo, or on an Android tablet or phone used as the car's
 display. Plug in or connect your phone: an **iPhone gets CarPlay**, an **Android phone gets
 Android Auto**, by cable (USB) or wirelessly. CarLink works out which phone it is; there is
