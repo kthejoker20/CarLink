@@ -1,3 +1,4 @@
+import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -11,6 +12,18 @@ val localAuthenticationAssets = providers.environmentVariable("DIPLAY_AUTH_ASSET
 
 // About shows the CarPlay engine's own version. DiPlay keeps it in its (unbuilt) :mobile module,
 // so read it from there; a subtree pull then updates About without a CarLink change.
+// Personal build: where Diagnostics' "Send log" uploads the connection log. The values come from
+// ~/.carlink-private/logupload.properties (LOG_UPLOAD_REPO=owner/repo, LOG_UPLOAD_TOKEN, LOG_UPLOAD_DIR),
+// never from the repository; without the file the button is not shown.
+val logUpload = Properties().apply {
+    val f = File(System.getProperty("user.home"), ".carlink-private/logupload.properties")
+    if (f.isFile) f.inputStream().use { load(it) }
+}
+fun logUploadValue(key: String): String = (logUpload.getProperty(key) ?: "").trim().filter { it != '"' && it != '\\' }
+val gitCommit: String = runCatching {
+    providers.exec { commandLine("git", "rev-parse", "--short", "HEAD"); isIgnoreExitValue = true }.standardOutput.asText.get().trim()
+}.getOrDefault("")
+
 val diPlayVersionName: String = Regex("""versionName\s*=\s*"([^"]+)"""")
     .find(rootProject.file("vendor/diplay/mobile/build.gradle.kts").readText())
     ?.groupValues?.get(1) ?: "unknown"
@@ -67,6 +80,8 @@ android {
         versionName = "1.0.18"
         versionCode = carLinkVersionCode(versionName!!)
         buildConfigField("String", "DIPLAY_VERSION_NAME", "\"$diPlayVersionName\"")
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
+        listOf("LOG_UPLOAD_REPO", "LOG_UPLOAD_TOKEN", "LOG_UPLOAD_DIR").forEach { buildConfigField("String", it, "\"${logUploadValue(it)}\"") }
         // Field builds for the performance loop (docs/perf/LEDGER.md): `-Pcarlink.field=<label>`
         // adds "-field-<label>" to the version and alternates experiment variants per session.
         val fieldLabel = providers.gradleProperty("carlink.field").orNull?.takeIf { it.isNotBlank() }

@@ -118,7 +118,7 @@ fun rememberReportProblem(vm: CarLinkViewModel): () -> Unit {
     }
 }
 
-private fun logHeader(context: Context) = context.getString(R.string.carlink_diag_log_report_header, AppInfo.versionName,
+internal fun logHeader(context: Context) = context.getString(R.string.carlink_diag_log_report_header, AppInfo.versionName,
     AppInfo.versionCode, AppInfo.carPlayEngineVersion, AppInfo.androidAutoEngineVersion, AppInfo.manufacturer, AppInfo.model,
     AppInfo.androidRelease)
 

@@ -142,6 +142,8 @@ internal interface DiagnosticsActions {
     fun openSettings(category: SettingsCategory) {}
     fun shareLog() {}
     fun copyLog() {}
+    /** Personal build: the full log to the private GitHub repository ([rememberSendLog]). */
+    fun sendLog() {}
     /** Asks for (or cancels) the Android Auto sound log for the next connection. */
     fun toggleRecordSound() {}
     /** "Report a problem on GitHub" ([rememberReportProblem]). */
@@ -207,6 +209,7 @@ fun DiagnosticsScreen(vm: CarLinkViewModel, onBack: () -> Unit, openSettings: (S
     }
     val scope = rememberCoroutineScope()
     val reportProblem = rememberReportProblem(vm)
+    val sendLog = rememberSendLog()
     val actions = remember(vm) {
         object : DiagnosticsActions {
             override fun fix(fix: CheckFix) = when (fix) {
@@ -266,6 +269,7 @@ fun DiagnosticsScreen(vm: CarLinkViewModel, onBack: () -> Unit, openSettings: (S
                     })
                 }
             }
+            override fun sendLog() = sendLog()
             override fun reportProblem() = reportProblem()
             override fun back() = onBack()
         }
@@ -331,7 +335,7 @@ internal fun DiagnosticsContent(ui: DiagnosticsUi, actions: DiagnosticsActions, 
                     CallAudioTestCard(ui.link.stage != LinkStage.IDLE)
                 }
                 Spacer(Modifier.width(dimens.gutter * 1.5f))
-                LogPanel(ui.log, filter, { filter = it }, actions::shareLog, actions::copyLog, actions::reportProblem, ui.recordSound, actions::toggleRecordSound, takeFocus = true,
+                LogPanel(ui.log, filter, { filter = it }, actions::shareLog, actions::copyLog, actions::sendLog, actions::reportProblem, ui.recordSound, actions::toggleRecordSound, takeFocus = true,
                     modifier = Modifier.weight(0.53f).fillMaxHeight().padding(top = 8.dp, bottom = dimens.gutter))
             }
         } else {
@@ -349,7 +353,7 @@ internal fun DiagnosticsContent(ui: DiagnosticsUi, actions: DiagnosticsActions, 
                         SessionCard(ui); PhonesHealthCard(ui.health); DetectionCard(ui.detected); ChecksCard(ui.checks, actions, initialPassedOpen)
                     }
                     CallAudioTestCard(ui.link.stage != LinkStage.IDLE)
-                    LogPanel(ui.log, filter, { filter = it }, actions::shareLog, actions::copyLog, actions::reportProblem, ui.recordSound, actions::toggleRecordSound, takeFocus = false, modifier = Modifier.fillMaxWidth().height(logHeight))
+                    LogPanel(ui.log, filter, { filter = it }, actions::shareLog, actions::copyLog, actions::sendLog, actions::reportProblem, ui.recordSound, actions::toggleRecordSound, takeFocus = false, modifier = Modifier.fillMaxWidth().height(logHeight))
                 }
             }
         }
@@ -642,7 +646,7 @@ private fun StatusGlyph(status: CheckStatus, size: Dp) {
 // ---- Connection log -----------------------------------------------------------------------
 
 @Composable
-private fun LogPanel(log: List<LogLine>?, filter: LogFilter, onFilter: (LogFilter) -> Unit, onShare: () -> Unit, onCopy: () -> Unit,
+private fun LogPanel(log: List<LogLine>?, filter: LogFilter, onFilter: (LogFilter) -> Unit, onShare: () -> Unit, onCopy: () -> Unit, onSend: () -> Unit,
                      onReport: () -> Unit, recordSound: Boolean, onRecordSound: () -> Unit, takeFocus: Boolean, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val shown = remember(log, filter) { log?.let { lines -> filter.source?.let { s -> lines.filter { it.source == s } } ?: lines } }
@@ -660,6 +664,10 @@ private fun LogPanel(log: List<LogLine>?, filter: LogFilter, onFilter: (LogFilte
                     verticalArrangement = Arrangement.spacedBy(CarLinkTokens.dimens.targetGap)) {
                     GlassButton(stringResource(R.string.carlink_diag_log_share), onShare, icon = R.drawable.carlink_ic_ios_share)
                     GlassButton(stringResource(R.string.carlink_diag_log_copy), onCopy, icon = R.drawable.carlink_ic_content_copy)
+                    // Personal build: only in a build that carries the upload token.
+                    if (com.carlink.app.diagnostics.LogUpload.ready) {
+                        GlassButton(stringResource(R.string.carlink_diag_log_send), onSend, icon = R.drawable.carlink_ic_open_in_new)
+                    }
                     // An hour of Android Auto connections with the stereo's sound state in the log; the label says when it is on.
                     GlassButton(stringResource(if (recordSound) R.string.carlink_diag_log_sound_on else R.string.carlink_diag_log_sound_off), onRecordSound)
                     ReportButton(onReport, takeFocus)
