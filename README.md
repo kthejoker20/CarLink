@@ -37,6 +37,12 @@
 > HCN CAN box (`CarInfo`), used with an Android phone over Android Auto. The CarPlay side is
 > unchanged from upstream and is not tested on this stereo.
 >
+> **It pairs with my OpenRadioFM fork.** This fork is one half of a pair:
+> [kthejoker20/OpenRadioFM](https://github.com/kthejoker20/OpenRadioFM) is the stereo's FM radio
+> app, tailored to the same stereo. OpenRadioFM plays the radio and sends what is playing; this
+> CarLink shows it and controls it while Android Auto is on screen. Install both for the radio
+> bar and panel; CarLink works without it, just with no radio bar.
+>
 > **What the fork adds for that stereo** (not meant for upstream):
 >
 > - **A radio bar over Android Auto.** While the stereo's FM radio plays in the companion
