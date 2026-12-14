@@ -425,6 +425,56 @@ class SessionManagerTest {
         assertTrue("switched on again instead of parking on 'the car hotspot is off'", env.hotspotTries > before)
     }
 
+    @Test fun aCarHotspotThatIsOffAgainBeforeTheStartIsSwitchedOnAgain() {
+        // MT8163 2026-12-14 07:10: reported on, off again 0.2 s later, and the start parked for four minutes.
+        paths = listOf(WirelessPath.CAR_HOTSPOT)
+        problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
+        env.hotspotAvailable = true
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        env.hotspotDone!!(true); idle()
+        assertTrue("still switching, not parked", (m.state.value as SessionState.Blocked).turningOnHotspot)
+        assertEquals("the second switch waits half a second", 1, env.hotspotTries)
+        advance(SessionManager.HOTSPOT_GUARD_MILLIS)
+        assertEquals(2, env.hotspotTries)
+        problems = { _, _ -> emptyList() }
+        env.hotspotDone!!(true); idle()
+        assertEquals(1, starts.size)
+    }
+
+    @Test fun aCarHotspotThatNeverStaysOnParksTheStartAfterAFewTries() {
+        paths = listOf(WirelessPath.CAR_HOTSPOT)
+        problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
+        env.hotspotAvailable = true
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        repeat(8) { env.hotspotDone?.invoke(true); env.hotspotDone = null; advance(600) }
+        assertEquals(SessionManager.MAX_HOTSPOT_RESTORES, env.hotspotTries)
+        assertFalse((m.state.value as SessionState.Blocked).turningOnHotspot)
+        assertEquals(0, starts.size)
+    }
+
+    @Test fun aPhoneThatWasSlowToAnswerGetsALongerHandshake() {
+        // MT8163 2026-12-14 06:52: the phone answered after 20 s and was restarted 6 s later, three times.
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        assertEquals(1, starts.size)
+        advance(SessionManager.SLOW_PHONE_MILLIS + 500)
+        val before = starts.size
+        androidAuto.emit(AdapterEvent.Progress(2, 4, ProgressStage.HANDSHAKE)); idle()
+        advance(SessionManager.SLOW_PHONE_HANDSHAKE_MILLIS - 1_000)
+        assertEquals("not restarted inside the longer handshake time", before, starts.size)
+        assertTrue(notes.any { "giving the handshake 15 s" in it })
+    }
+
+    @Test fun aPhoneThatAnsweredQuicklyKeepsTheUsualHandshakeTime() {
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        advance(2_000)
+        androidAuto.emit(AdapterEvent.Progress(2, 4, ProgressStage.HANDSHAKE)); idle()
+        assertFalse(notes.any { "giving the handshake" in it })
+    }
+
     @Test fun aPhonesBluetoothLinkDoesNotRestartAStartThatIsSwitchingTheHotspotOn() {
         problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
         env.hotspotAvailable = true
@@ -1318,7 +1368,7 @@ class SessionManagerTest {
         assertEquals(listOf(RecoveryAction.NUDGE), androidAuto.recovered)
         androidAuto.emit(AdapterEvent.Progress(2, 4, ProgressStage.HANDSHAKE)); idle()
         val before = starts.size
-        advance(12_001)
+        advance(SessionManager.SLOW_PHONE_HANDSHAKE_MILLIS + 1) // the phone was slow to answer: 15 s, not 12
         assertEquals("the handshake stall retries the step", before + 1, starts.size)
         repeat(60) { if (m.state.value is SessionState.Active) advance(1_000) }
         val failed = m.state.value as SessionState.Failed

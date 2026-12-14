@@ -276,6 +276,8 @@ class SessionManager(
     private var token = 0
     /** The request that already tried to switch the car hotspot on: once per start, not per re-check. */
     private var hotspotTriedFor: SessionRequest? = null
+    /** Times the hotspot was switched on for [hotspotTriedFor] before its attempt could start. */
+    private var hotspotTries = 0
     private var running: Engine? = null
     private var stopping = 0
     private val afterStop = ArrayDeque<() -> Unit>()
@@ -353,6 +355,8 @@ class SessionManager(
         var totalFired = false
         var phoneSilent = false
         var connectedOnce = false
+        /** The phone took long to answer over Bluetooth: the handshake gets [SLOW_PHONE_HANDSHAKE_MILLIS]. */
+        var slowPhone = false
         /** Times the car hotspot was switched back on under this attempt ([onHotspotGuard]). */
         var hotspotRestores = 0
         /** The engine's screen waits for CarLink to come to front ([AdapterEvent.HostDeferred]): the phone was not asked yet. */
@@ -1009,22 +1013,33 @@ class SessionManager(
             // A path switch or retry that ends blocked: Android Auto's screen (its own task) closed onto the radio,
             // so bring Home and its problem forward. A first start was asked for from Home or by a phone.
             if (request.engine == Engine.ANDROID_AUTO && phase != SessionState.Phase.Starting) environment.returnHome()
-            // The hotspot was the only thing missing: switch it on and start again (once per start).
-            if (problems == listOf(Problem.CAR_HOTSPOT_OFF) && hotspotTriedFor !== request) {
+            // The hotspot was the only thing missing: switch it on and start again. MT8163 2026-12-14: it was
+            // reported on and was off again 0.2 s later, before the attempt began; trying once parked the
+            // start for four minutes. So a hotspot that is off again right after it came on is switched on
+            // a few more times, half a second apart.
+            val first = hotspotTriedFor !== request
+            if (problems == listOf(Problem.CAR_HOTSPOT_OFF) && (first || hotspotTries < MAX_HOTSPOT_RESTORES)) {
                 hotspotTriedFor = request
+                hotspotTries = if (first) 1 else hotspotTries + 1
                 // Home shows "Turning on the car hotspot…", not the error, while the switch runs.
                 val switching = SessionState.Blocked(request, problems, turningOnHotspot = true)
                 _state.value = switching
-                val trying = environment.turnOnCarHotspot { on ->
-                    main.post {
-                        // Only over the very state it set: anything since (a lost pairing, a stop) wins.
-                        if (sessionToken != token || _state.value !== switching) return@post
-                        note(if (on) "car hotspot is on; starting again" else "could not switch the car hotspot on")
-                        if (on) begin(request, paths, index, sessionToken, phase, notice, warm)
-                        else _state.value = SessionState.Blocked(request, problems)
+                val turnOn = {
+                    val trying = environment.turnOnCarHotspot { on ->
+                        main.post {
+                            // Only over the very state it set: anything since (a lost pairing, a stop) wins.
+                            if (sessionToken != token || _state.value !== switching) return@post
+                            note(if (on) "car hotspot is on; starting again" else "could not switch the car hotspot on")
+                            if (on) begin(request, paths, index, sessionToken, phase, notice, warm)
+                            else _state.value = SessionState.Blocked(request, problems)
+                        }
                     }
+                    if (trying) note("switching the car hotspot on") else _state.value = SessionState.Blocked(request, problems)
                 }
-                if (trying) note("switching the car hotspot on") else _state.value = SessionState.Blocked(request, problems)
+                if (first) turnOn() else {
+                    note("the car hotspot went off again before ${request.engine} could start; switching it on again ($hotspotTries of $MAX_HOTSPOT_RESTORES)")
+                    main.postDelayed({ if (sessionToken == token && _state.value === switching) turnOn() }, HOTSPOT_GUARD_MILLIS)
+                }
             }
             return
         }
@@ -1207,6 +1222,11 @@ class SessionManager(
         var stageMillis = current.stageMillis
         if (order(stage) >= order(ProgressStage.HANDSHAKE)) phoneAnswered = true
         if (stage != a.stage) {
+            if (stage == ProgressStage.HANDSHAKE && order(a.stage) < order(stage)) {
+                a.slowPhone = a.plan.engine == Engine.ANDROID_AUTO && a.plan.transport == Transport.WIRELESS &&
+                    now - a.startedAt >= SLOW_PHONE_MILLIS
+                if (a.slowPhone) note("the phone took ${(now - a.startedAt) / 1000} s to answer; giving the handshake ${SLOW_PHONE_HANDSHAKE_MILLIS / 1000} s")
+            }
             if (order(stage) > order(a.stage)) {
                 stageMillis = stageMillis + (a.stage to now - a.stageSince)
                 // Real progress: the phase that ended is a sample for this phone's deadlines, and
@@ -1274,6 +1294,9 @@ class SessionManager(
         if (a.stage == ProgressStage.JOINING_WIFI && a.switchedFrom != null) {
             usual = maxOf(usual, SwitchJoinPolicy.decide(a.switchedFrom, 0, a.plan.path, usual).deadlineMillis)
         }
+        // A phone that was slow to answer is slow to join too: restarting it at the 6 s floor threw away a
+        // Bluetooth link that had taken 20 s to come up, three times in a row (MT8163 2026-12-14).
+        if (a.stage == ProgressStage.HANDSHAKE && a.slowPhone) usual = maxOf(usual, SLOW_PHONE_HANDSHAKE_MILLIS)
         return moduleWait(a)?.let { maxOf(usual, it) } ?: usual
     }
 
@@ -1611,6 +1634,8 @@ class SessionManager(
         const val HOTSPOT_GUARD_MILLIS = 500L
         const val HOTSPOT_GUARD_WINDOW_MILLIS = 30_000L
         const val MAX_HOTSPOT_RESTORES = 3
+        const val SLOW_PHONE_MILLIS = 10_000L
+        const val SLOW_PHONE_HANDSHAKE_MILLIS = 15_000L
 
         /** A failed or cancelled automatic start is not retried every time Home reappears. */
         const val HOME_AUTO_START_COOLDOWN_MILLIS = 60_000L
