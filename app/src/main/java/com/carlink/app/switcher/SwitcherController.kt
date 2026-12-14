@@ -706,7 +706,8 @@ object SwitcherController {
                     stringResource(R.string.carlink_weather_radar_miles, NwsRadar.milesAcross(radarZoom, lat)),
                     onIn = if (radarZoom < NwsRadar.ZOOM_IN_MOST) ({ zoomRadar(+1) }) else null,
                     onOut = if (radarZoom > NwsRadar.ZOOM_OUT_MOST) ({ zoomRadar(-1) }) else null)
-                WeatherOverlay(weatherUi, weatherUpdated, onClose = ::closeWeather, radarZoom = zoom) { modifier ->
+                WeatherOverlay(weatherUi, weatherUpdated, onClose = ::closeWeather, radarZoom = zoom,
+                    onHome = { closeWeather(); panelActions.openHome() }) { modifier ->
                     RadarLoop(radarFrames, radarFailed, modifier)
                 }
             }

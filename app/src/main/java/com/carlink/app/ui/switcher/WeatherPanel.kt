@@ -65,6 +65,7 @@ data class RadarZoom(val label: String, val onIn: (() -> Unit)?, val onOut: (() 
 
 @Composable
 fun WeatherOverlay(ui: WeatherUi, updated: String?, onClose: () -> Unit, radarZoom: RadarZoom? = null,
+                   onHome: (() -> Unit)? = null,
                    radar: @Composable (Modifier) -> Unit) {
     val c = flowColors
     val k = weatherScale()
@@ -83,6 +84,18 @@ fun WeatherOverlay(ui: WeatherUi, updated: String?, onClose: () -> Unit, radarZo
                 if (updated != null) Text(stringResource(R.string.carlink_weather_updated, updated), style = flowText((18 * k * WEATHER_TEXT).sp), color = c.dim,
                     modifier = Modifier.padding(horizontal = 16.dp * k))
                 val x = RoundedCornerShape(16.dp * k)
+                // Fork: the way back to CarLink Home, now that the bar's song opens the radio app (the driver asked).
+                if (onHome != null) {
+                    val home = stringResource(R.string.carlink_switcher_open_carlink)
+                    Row(Modifier.height(48.dp * k).clip(x).background(c.hi, x).border(1.dp, c.line, x)
+                            .clickable(role = Role.Button, onClickLabel = home, onClick = onHome).padding(horizontal = 14.dp * k),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.carlink_ic_home), null, Modifier.size(26.dp * k), tint = c.fg)
+                        Spacer(Modifier.width(8.dp * k))
+                        Text(home, style = flowText((20 * k).sp, FontWeight.Bold), color = c.fg, maxLines = 1)
+                    }
+                    Spacer(Modifier.width(10.dp * k))
+                }
                 Box(Modifier.size(48.dp * k).clip(x).background(c.hi, x).border(1.dp, c.line, x)
                         .clickable(role = Role.Button, onClickLabel = stringResource(R.string.carlink_switcher_radio_close), onClick = onClose),
                     contentAlignment = Alignment.Center) {
