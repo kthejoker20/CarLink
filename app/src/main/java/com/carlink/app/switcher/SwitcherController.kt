@@ -341,8 +341,9 @@ object SwitcherController {
             panel != null -> closePanel()
             // Fork: the bar's temperature and clock open the weather (the driver asked).
             barShown && geometry().let { barWeatherZone(x, it.button, it.height) } -> openWeather()
-            // Fork: the bar's station art opens OpenRadioFM; the rest opens the panel.
-            barShown && radioLaunch() != null && barRadioZone(x, geometry().height) -> panelActions.openRadio()
+            // Fork: the rest of the bar (art and song) opens OpenRadioFM in one tap; the driver did not want
+            // the panel in between (2026-12-14). The panel still opens from the round button.
+            barShown && radioLaunch() != null -> panelActions.openRadio()
             else -> openPanel(wheel = false)
         }
         override fun onTouchStart() = wake()
