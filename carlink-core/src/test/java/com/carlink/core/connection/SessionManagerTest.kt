@@ -381,6 +381,23 @@ class SessionManagerTest {
         assertTrue(notes.any { "the car hotspot is back on" in it })
     }
 
+    @Test fun aCarHotspotThatDropsLateUnderASlowStartIsStillSwitchedBackOn() {
+        // MT8163 2026-12-14 07:44: the phone answered after 28 s and the hotspot fell 34 s into the start.
+        paths = listOf(WirelessPath.CAR_HOTSPOT)
+        env.hotspotAvailable = true
+        val m = manager()
+        m.connect("AA:BB", PhoneKind.ANDROID, "Pixel"); idle()
+        assertEquals(1, starts.size)
+        advance(28_000)
+        androidAuto.emit(AdapterEvent.Progress(2, 4, ProgressStage.HANDSHAKE)); idle()
+        advance(6_000)
+        assertEquals(0, env.hotspotTries)
+        assertTrue("still the same start", m.state.value is SessionState.Active && starts.size == 1)
+        problems = { _, _ -> listOf(Problem.CAR_HOTSPOT_OFF) }
+        advance(600)
+        assertEquals(1, env.hotspotTries)
+    }
+
     @Test fun theCarHotspotIsNotWatchedOnceThePictureIsUp() {
         paths = listOf(WirelessPath.CAR_HOTSPOT)
         env.hotspotAvailable = true

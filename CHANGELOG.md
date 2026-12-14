@@ -5,6 +5,7 @@ CarLink's releases, newest first. Versions follow `major.minor.patch`; each one 
 is what the in-app update popup shows.
 
 ## [Unreleased]
+- Car hotspot is watched until the picture is up, not only for the first 30 s of a start.
 - Personal build: a tap on the radio bar's song opens the radio app directly; the weather screen has an Open CarLink button.
 - Car hotspot that is off again right after it came on is switched on again instead of parking the start; a phone that was slow to answer gets 15 s for the Android Auto handshake.
 - When the car hotspot drops right after CarLink switches it on (seen on an MT8163 stereo at every wake), CarLink now switches it back on within a second instead of waiting out a stalled start, a retry no longer stops on "the car hotspot is off", and the phone's Bluetooth link no longer restarts a start that is already switching the hotspot on.

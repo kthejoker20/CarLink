@@ -1270,7 +1270,9 @@ class SessionManager(
         val a = attempt ?: return
         val current = _state.value as? SessionState.Active ?: return
         if (current.phase == SessionState.Phase.Connected || a.connectedOnce) return
-        if (a.hotspotRestores >= MAX_HOTSPOT_RESTORES || clock() - a.startedAt > HOTSPOT_GUARD_WINDOW_MILLIS) return
+        // No time limit: 2026-12-14 a phone took 28 s to answer and the hotspot fell again after a 30 s window
+        // had closed. The whole-attempt deadline ends a start that never gets its picture.
+        if (a.hotspotRestores >= MAX_HOTSPOT_RESTORES) return
         if (!hotspotGuardBusy && Problem.CAR_HOTSPOT_OFF in environment.preflight(a.request, a.plan.path)) {
             val trying = environment.turnOnCarHotspot { on ->
                 main.post {
@@ -1632,7 +1634,6 @@ class SessionManager(
 
         /** [onHotspotGuard]: how often the car hotspot is looked at, for how long into an attempt, and how often it is switched back on. */
         const val HOTSPOT_GUARD_MILLIS = 500L
-        const val HOTSPOT_GUARD_WINDOW_MILLIS = 30_000L
         const val MAX_HOTSPOT_RESTORES = 3
         const val SLOW_PHONE_MILLIS = 10_000L
         const val SLOW_PHONE_HANDSHAKE_MILLIS = 15_000L
